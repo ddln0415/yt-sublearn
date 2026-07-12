@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SubLearn</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="logo">
+        <span class="logo-mark">Aa</span>
+        <div>
+          <h1>SubLearn</h1>
+          <p class="sub">YouTube 双语字幕学英语</p>
+        </div>
+      </div>
+      <label class="switch" title="总开关">
+        <input type="checkbox" id="enabled" />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="vocab">生词本</button>
+      <button class="tab" data-tab="settings">设置</button>
+      <button class="tab" data-tab="help">帮助</button>
+    </nav>
+
+    <section id="tab-settings" class="tab-panel">
+      <div class="group">
+        <label class="row">
+          <span>显示英文（目标语言）</span>
+          <input type="checkbox" id="showTarget" />
+        </label>
+        <label class="row">
+          <span>显示中文翻译</span>
+          <input type="checkbox" id="showNative" />
+        </label>
+        <label class="row">
+          <span>句末自动暂停</span>
+          <input type="checkbox" id="autoPause" />
+        </label>
+        <label class="row">
+          <span>悬停才显示中文</span>
+          <input type="checkbox" id="hoverReveal" />
+        </label>
+        <label class="row">
+          <span>模糊中文（悬停看清）</span>
+          <input type="checkbox" id="blurNative" />
+        </label>
+      </div>
+
+      <div class="group">
+        <label class="field">
+          <span>字幕字号 <em id="fontSizeVal">20</em>px</span>
+          <input type="range" id="fontSize" min="14" max="36" step="1" />
+        </label>
+        <label class="field">
+          <span>背景不透明度 <em id="opacityVal">0.92</em></span>
+          <input type="range" id="opacity" min="0.3" max="1" step="0.02" />
+        </label>
+        <label class="field">
+          <span>字幕位置</span>
+          <select id="position">
+            <option value="bottom">底部</option>
+            <option value="top">顶部</option>
+          </select>
+        </label>
+      </div>
+
+      <p class="hint">打开任意带英文字幕的 YouTube 视频即可使用。修改会即时同步到页面。</p>
+    </section>
+
+    <section id="tab-vocab" class="tab-panel active">
+      <div class="vocab-toolbar">
+        <span id="vocabCount">0 词</span>
+        <div>
+          <button class="btn ghost" id="exportVocab">导出</button>
+          <button class="btn danger" id="clearVocab">清空</button>
+        </div>
+      </div>
+      <div id="vocabList" class="vocab-list"></div>
+      <p class="hint empty-hint" id="vocabEmpty">
+        在视频字幕里点击英文单词，再点「加入生词本」。
+      </p>
+    </section>
+
+    <section id="tab-help" class="tab-panel">
+      <div class="help">
+        <h3>快捷键（视频页）</h3>
+        <ul>
+          <li><kbd>A</kbd> 上一句</li>
+          <li><kbd>D</kbd> 下一句</li>
+          <li><kbd>S</kbd> 重播当前句</li>
+          <li><kbd>C</kbd> 开关中文字幕</li>
+          <li><kbd>空格</kbd> 播放 / 暂停（YouTube 自带）</li>
+        </ul>
+        <h3>右侧工具条</h3>
+        <ul>
+          <li><strong>Aa</strong> 开关双语字幕</li>
+          <li><strong>☰</strong> 字幕列表 / 点击跳转</li>
+          <li><strong>⏸</strong> 句末自动暂停</li>
+          <li><strong>‹ › ↺</strong> 上/下句 / 重播</li>
+        </ul>
+        <h3>学习建议</h3>
+        <ul>
+          <li>先关中文，只听 + 看英文，听不懂再开中文</li>
+          <li>开「句末自动暂停」，逐句跟读</li>
+          <li>用「悬停显示中文」或「模糊中文」强迫自己先读英文</li>
+        </ul>
+      </div>
+    </section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,436 @@
+/* SubLearn — YouTube dual subtitle overlay */
+
+#movie_player,
+.html5-video-player {
+  container-type: inline-size !important;
+}
+
+#sublearn-root,
+#sublearn-overlay {
+  --sl-font-size: 20;
+  --sl-opacity: 0.92;
+  --sl-accent: #6c8cff;
+  --sl-accent-2: #a78bfa;
+  --sl-bg: rgba(12, 14, 22, 0.78);
+  --sl-panel-bg: rgba(16, 18, 28, 0.94);
+  --sl-text: #f4f6fb;
+  --sl-muted: #9aa3b5;
+  --sl-target: #ffffff;
+  --sl-native: #b8c0ff;
+  --sl-radius: 12px;
+  --sl-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+#sublearn-root {
+  z-index: 9999;
+  pointer-events: none;
+}
+
+#sublearn-root.sl-disabled .sl-panel,
+#sublearn-root.sl-disabled .sl-dict,
+#sublearn-overlay.sl-disabled {
+  display: none !important;
+}
+
+/* ----- Overlay subtitles ----- */
+.sl-overlay {
+  position: absolute;
+  left: 50%;
+  bottom: 60px;
+  transform: translateX(-50%);
+  width: 90%;
+  text-align: center;
+  pointer-events: auto;
+  z-index: 25;
+  transition: bottom 0.2s ease;
+}
+
+.sl-overlay.sl-pos-top {
+  bottom: auto;
+  top: 70px;
+}
+
+/* Lift overlay in fullscreen mode */
+.ytp-fullscreen .sl-overlay {
+  bottom: 90px;
+}
+
+
+
+.sl-line {
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 0;
+  line-height: 1.45;
+  border-radius: 8px;
+  max-width: 100%;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 12px rgba(0, 0, 0, 0.5);
+  word-wrap: break-word;
+  min-height: 0;
+}
+
+/* Only paint background when there is text (avoid empty black bars) */
+.sl-line.sl-has-text {
+  padding: 6px 16px;
+}
+
+.sl-target {
+  font-size: clamp(14px, calc(var(--sl-font-size) * 0.125cqw), 48px);
+  font-weight: 600;
+  color: var(--sl-target);
+  margin-bottom: 2px;
+}
+.sl-target.sl-has-text {
+  background: rgba(0, 0, 0, calc(var(--sl-opacity) * 0.55));
+}
+
+.sl-native {
+  font-size: clamp(12px, calc(var(--sl-font-size) * 0.11cqw), 42px);
+  font-weight: 500;
+  color: var(--sl-native);
+  transition: filter 0.15s ease, opacity 0.15s ease;
+}
+.sl-native.sl-has-text {
+  background: rgba(0, 0, 0, calc(var(--sl-opacity) * 0.4));
+}
+
+.sl-native.sl-blur {
+  filter: blur(5px);
+}
+.sl-overlay:hover .sl-native.sl-blur {
+  filter: none;
+}
+
+.sl-native.sl-hover-mode {
+  opacity: 0;
+}
+.sl-native.sl-hover-mode.sl-visible,
+.sl-overlay:hover .sl-native.sl-hover-mode {
+  opacity: 1;
+}
+
+.sl-word {
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0 1px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.sl-word:hover {
+  background: rgba(108, 140, 255, 0.45);
+  color: #fff;
+}
+.sl-word.sl-selected {
+  background: var(--sl-accent);
+  color: #fff;
+}
+.sl-word.sl-word-active {
+  color: #ffeb3b !important;
+  text-shadow: 0 0 10px rgba(255, 235, 59, 0.7) !important;
+  background: rgba(255, 235, 59, 0.18) !important;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+.sl-group {
+  display: inline;
+  transition: border-color 0.12s ease;
+}
+.sl-group-phrase {
+  border-bottom: 1.5px dotted rgba(108, 140, 255, 0.7);
+}
+.sl-group-liaison {
+  border-bottom: 1.5px dashed rgba(167, 139, 250, 0.7);
+}
+.sl-group.sl-group-active {
+  border-bottom: 1.5px solid #ffeb3b !important;
+}
+.sl-punct {
+  white-space: pre-wrap;
+}
+
+/* ----- Toolbar ----- */
+.sl-toolbar {
+  position: fixed;
+  right: 18px;
+  bottom: 100px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+  pointer-events: auto;
+  z-index: 10001;
+}
+
+.sl-tb-btn {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 10px;
+  background: var(--sl-bg);
+  color: var(--sl-text);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--sl-shadow);
+  backdrop-filter: blur(10px);
+  transition: transform 0.12s ease, background 0.12s ease;
+  pointer-events: auto;
+}
+.sl-tb-btn:hover {
+  transform: scale(1.06);
+  background: rgba(30, 36, 56, 0.92);
+}
+.sl-tb-btn.sl-active {
+  background: linear-gradient(135deg, var(--sl-accent), var(--sl-accent-2));
+  color: #fff;
+}
+
+.sl-status {
+  max-width: 160px;
+  font-size: 11px;
+  color: var(--sl-muted);
+  background: var(--sl-bg);
+  padding: 4px 8px;
+  border-radius: 8px;
+  text-align: right;
+  line-height: 1.3;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+/* ----- Dictionary popup ----- */
+.sl-dict {
+  position: fixed;
+  width: 320px;
+  max-height: 360px;
+  overflow: auto;
+  background: var(--sl-panel-bg);
+  color: var(--sl-text);
+  border-radius: var(--sl-radius);
+  box-shadow: var(--sl-shadow);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 12px 14px 14px;
+  z-index: 10002;
+  pointer-events: auto;
+  backdrop-filter: blur(16px);
+}
+
+.sl-dict-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.sl-dict-word {
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+}
+.sl-dict-phonetic {
+  font-size: 13px;
+  color: var(--sl-muted);
+  flex: 1;
+}
+.sl-dict-close {
+  border: none;
+  background: transparent;
+  color: var(--sl-muted);
+  font-size: 20px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0 4px;
+}
+.sl-dict-close:hover {
+  color: #fff;
+}
+.sl-dict-zh {
+  color: var(--sl-accent-2);
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.sl-dict-body {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.sl-dict-body ul {
+  margin: 0 0 8px 16px;
+  padding: 0;
+}
+.sl-dict-body li {
+  margin-bottom: 4px;
+}
+.sl-pos {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sl-accent);
+  margin: 6px 0 2px;
+  font-weight: 700;
+}
+.sl-example {
+  color: var(--sl-muted);
+  font-size: 12px;
+  margin-top: 2px;
+  font-style: italic;
+}
+.sl-muted {
+  color: var(--sl-muted);
+}
+.sl-dict-actions {
+  margin-top: 10px;
+}
+.sl-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.sl-btn-primary {
+  background: linear-gradient(135deg, var(--sl-accent), var(--sl-accent-2));
+  color: #fff;
+  width: 100%;
+}
+.sl-btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+/* ----- Side panel ----- */
+.sl-panel {
+  position: fixed;
+  top: 72px;
+  right: 12px;
+  width: min(380px, 92vw);
+  height: calc(100vh - 100px);
+  background: var(--sl-panel-bg);
+  border-radius: 14px;
+  box-shadow: var(--sl-shadow);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  z-index: 10001;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  backdrop-filter: blur(16px);
+  color: var(--sl-text);
+  overflow: hidden;
+}
+.sl-panel[hidden] {
+  display: none !important;
+}
+
+.sl-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.sl-panel-hint {
+  font-size: 11px;
+  color: var(--sl-muted);
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.sl-panel-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+}
+.sl-panel-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  margin-bottom: 4px;
+  transition: background 0.12s ease;
+}
+.sl-panel-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.sl-panel-item.sl-active {
+  background: rgba(108, 140, 255, 0.18);
+  outline: 1px solid rgba(108, 140, 255, 0.35);
+}
+.sl-panel-time {
+  font-size: 11px;
+  color: var(--sl-accent);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 2px;
+}
+.sl-panel-en {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-bottom: 2px;
+}
+.sl-panel-zh {
+  font-size: 12.5px;
+  color: var(--sl-native);
+  line-height: 1.4;
+}
+
+/* ----- Toast ----- */
+.sl-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%);
+  background: rgba(20, 24, 40, 0.92);
+  color: #fff;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  z-index: 10003;
+  pointer-events: none;
+  box-shadow: var(--sl-shadow);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Hard words highlight in sidebar */
+.sl-word-hard {
+  border-bottom: 2.2px dashed var(--sl-accent-2);
+  background-color: rgba(167, 139, 250, 0.12);
+  border-radius: 2px;
+}
+.sl-word-hard:hover {
+  background-color: rgba(167, 139, 250, 0.32) !important;
+}
+
+/* Saved vocabulary words highlight */
+.sl-word-saved {
+  border-bottom: 2.2px solid #ffeb3b; /* Gold solid underline */
+  background-color: rgba(255, 235, 59, 0.08); /* Pale gold background */
+  border-radius: 2px;
+}
+.sl-word-saved:hover {
+  background-color: rgba(255, 235, 59, 0.22) !important;
+}
+
+/* Pronunciation button in dictionary popup */
+.sl-dict-audio-btn {
+  background: transparent;
+  border: none;
+  color: var(--sl-accent-2);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 50%;
+  transition: background-color 0.15s, color 0.15s, transform 0.1s;
+  margin-left: 6px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.sl-dict-audio-btn:hover {
+  background-color: rgba(167, 139, 250, 0.15);
+  color: #fff;
+  transform: scale(1.1);
+}
+.sl-dict-audio-btn:active {
+  transform: scale(0.9);
+}
+
+/* Native YT captions are toggled by JS (only after our cues load). */
