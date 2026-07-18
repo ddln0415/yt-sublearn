@@ -344,6 +344,33 @@ h1 {
   color: #8ea8ff;
   text-decoration: underline;
 }
+.vocab-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #6c8cff, #a78bfa);
+  color: #fff !important;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none !important;
+  text-align: center;
+  transition: filter 0.15s, transform 0.1s;
+}
+.vocab-jump-btn:hover {
+  filter: brightness(1.08);
+}
+.vocab-jump-btn:active {
+  transform: scale(0.98);
+}
+.vocab-jump-btn.vocab-jump-muted {
+  background: rgba(108, 140, 255, 0.2);
+  color: #a8b4e0 !important;
+  border: 1px solid rgba(108, 140, 255, 0.35);
+}
 .empty-hint {
   text-align: center;
   padding: 24px 8px;
@@ -378,4 +405,41 @@ kbd {
   color: #fff;
   min-width: 18px;
   text-align: center;
+}
+
+/* Different color coding for different vocab sources */
+.vocab-item.vocab-item-yt {
+  border-left: 3px solid #ef4444;
+}
+.vocab-item.vocab-item-yt.expanded {
+  border-color: rgba(239, 68, 68, 0.45);
+  border-left: 3px solid #ef4444;
+}
+
+.vocab-item.vocab-item-book {
+  border-left: 3px solid #10b981;
+}
+.vocab-item.vocab-item-book.expanded {
+  border-color: rgba(16, 185, 129, 0.45);
+  border-left: 3px solid #10b981;
+}
+
+/* Source indicator tags */
+.source-tag {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.2;
+}
+.source-tag.source-yt {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ff8a8a;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+.source-tag.source-book {
+  background: rgba(16, 185, 129, 0.15);
+  color: #5cf5b8;
+  border: 1px solid rgba(16, 185, 129, 0.3);
 }

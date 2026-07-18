@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "SubLearn — YouTube 双语字幕学英语",
   "short_name": "SubLearn",
-  "version": "1.2.1",
-  "description": "在 YouTube 上显示中英双语字幕，点词查义、自动暂停、生词本，边看视频边学英语。",
+  "version": "1.5.0",
+  "description": "在 YouTube 上显示中英双语字幕，点词查义、句循环、生词回跳原句、自动暂停，边看视频边学英语。",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -29,7 +29,12 @@
     },
     {
       "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*", "*://youtube.com/*"],
-      "js": ["src/easy_words.js", "src/content.js"],
+      "js": [
+        "src/shared.js",
+        "src/captions-parse.js",
+        "src/easy_words.js",
+        "src/content.js"
+      ],
       "css": ["src/content.css"],
       "run_at": "document_idle",
       "world": "ISOLATED"
@@ -44,7 +49,9 @@
     "https://translate.googleapis.com/*",
     "https://api.mymemory.translated.net/*",
     "https://api.dictionaryapi.dev/*",
-    "https://www.ldoceonline.com/*"
+    "https://www.ldoceonline.com/*",
+    "http://127.0.0.1:8123/*",
+    "http://localhost:8123/*"
   ],
   "web_accessible_resources": [
     {

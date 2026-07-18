@@ -1,23 +1,52 @@
-const DEFAULTS = {
-  enabled: true,
-  showNative: true,
-  showTarget: true,
-  targetLang: "en",
-  nativeLang: "zh-CN",
-  autoPause: false,
-  hoverReveal: false,
-  fontSize: 20,
-  opacity: 0.92,
-  position: "bottom",
-  blurNative: false,
-};
+/* global SL_DEFAULT_SETTINGS, slEscapeHtml, slFormatTime */
+const DEFAULTS = SL_DEFAULT_SETTINGS;
 
 const $ = (id) => document.getElementById(id);
 
 function send(msg) {
   return new Promise((resolve) => {
-    chrome.runtime.sendMessage(msg, (res) => resolve(res || { ok: false }));
+    try {
+      chrome.runtime.sendMessage(msg, (res) => {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, error: chrome.runtime.lastError.message });
+          return;
+        }
+        resolve(res || { ok: false });
+      });
+    } catch (error) {
+      resolve({ ok: false, error: String(error) });
+    }
   });
+}
+
+/** Build YouTube URL with t= + #sl=start-end for precise jump + sentence loop. */
+function vocabWatchUrl(v) {
+  if (!v?.videoId) return "";
+  let url = `https://www.youtube.com/watch?v=${v.videoId}`;
+  if (typeof v.start === "number" && Number.isFinite(v.start) && v.start >= 0) {
+    const tSec = Math.max(0, Math.floor(v.start));
+    url += `&t=${tSec}s`;
+    if (typeof v.end === "number" && Number.isFinite(v.end) && v.end > v.start) {
+      url += `#sl=${v.start.toFixed(2)}-${v.end.toFixed(2)}`;
+    }
+  }
+  return url;
+}
+
+function formatCueTime(v) {
+  if (typeof v?.start !== "number" || !Number.isFinite(v.start)) return "";
+  const fmt =
+    typeof slFormatTime === "function"
+      ? slFormatTime
+      : (s) => {
+          const m = Math.floor(s / 60);
+          const sec = Math.floor(s % 60);
+          return `${m}:${String(sec).padStart(2, "0")}`;
+        };
+  if (typeof v.end === "number" && Number.isFinite(v.end) && v.end > v.start) {
+    return `${fmt(v.start)}–${fmt(v.end)}`;
+  }
+  return fmt(v.start);
 }
 
 async function loadSettings() {
@@ -50,10 +79,23 @@ function collectSettings() {
   };
 }
 
-async function saveSettings() {
+let saveTimer = 0;
+async function saveSettings(immediate = false) {
   const settings = collectSettings();
   $("fontSizeVal").textContent = settings.fontSize;
   $("opacityVal").textContent = settings.opacity.toFixed(2);
+  // Debounce rapid range-slider updates
+  if (!immediate) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      send({ type: "SAVE_SETTINGS", settings: collectSettings() });
+    }, 120);
+    return;
+  }
+  // An earlier slider update may still be queued. Let the latest explicit
+  // setting change win instead of writing a stale snapshot afterwards.
+  clearTimeout(saveTimer);
+  saveTimer = 0;
   await send({ type: "SAVE_SETTINGS", settings });
 }
 
@@ -73,7 +115,7 @@ async function loadVocab() {
   list.innerHTML = vocab
     .map(
       (v) => `
-    <div class="vocab-item" data-id="${v.id}">
+    <div class="vocab-item ${v.videoId ? 'vocab-item-yt' : 'vocab-item-book'}" data-id="${v.id}">
       <div class="vocab-del" title="删除" data-id="${v.id}">&times;</div>
       <div class="vocab-header">
         <div class="vocab-word-row">
@@ -96,13 +138,20 @@ async function loadVocab() {
           <span class="longman-text">${escapeHtml(v.longman || "展开以查询朗文词典…")}</span>
         </div>
         <div class="vocab-source">
-          <strong>来源视频：</strong>
+          <strong>来源：</strong>
           ${
             v.videoId
-              ? `<a href="https://www.youtube.com/watch?v=${v.videoId}" target="_blank" class="vocab-link" title="在 YouTube 中打开">${escapeHtml(v.videoTitle || "视频链接")}</a>`
-              : `<span>${escapeHtml(v.videoTitle || "未知来源")}</span>`
+              ? `<span class="source-tag source-yt">视频</span> <a href="${escapeHtml(vocabWatchUrl(v) || `https://www.youtube.com/watch?v=${v.videoId}`)}" target="_blank" class="vocab-link" title="跳回原句并循环">${escapeHtml(v.videoTitle || "视频链接")}</a>`
+              : `<span class="source-tag source-book">书籍</span> <span><strong>${escapeHtml(v.videoTitle || "未知书籍")}</strong>${v.chapterTitle ? ` · ${escapeHtml(v.chapterTitle)}` : ""}</span>`
           }
         </div>
+        ${
+          v.videoId && typeof v.start === "number"
+            ? `<a class="vocab-jump-btn" href="${escapeHtml(vocabWatchUrl(v))}" target="_blank" title="跳回原句并开启句循环">▶ 回跳原句 ${escapeHtml(formatCueTime(v))}</a>`
+            : v.videoId
+              ? `<a class="vocab-jump-btn vocab-jump-muted" href="https://www.youtube.com/watch?v=${escapeHtml(v.videoId)}" target="_blank" title="旧词条无时间戳，仅打开视频">▶ 打开视频（无时间戳）</a>`
+              : ""
+        }
       </div>
     </div>`
     )
@@ -117,7 +166,8 @@ async function loadVocab() {
       if (
         e.target.closest(".vocab-del") ||
         e.target.closest(".vocab-audio-btn") ||
-        e.target.closest("a")
+        e.target.closest("a") ||
+        e.target.closest(".vocab-jump-btn")
       ) {
         return;
       }
@@ -183,13 +233,7 @@ async function loadVocab() {
   });
 }
 
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+const escapeHtml = slEscapeHtml;
 
 // Tabs
 document.querySelectorAll(".tab").forEach((tab) => {
@@ -212,10 +256,16 @@ document.querySelectorAll(".tab").forEach((tab) => {
   "blurNative",
   "position",
 ].forEach((id) => {
-  $(id).addEventListener("change", saveSettings);
+  $(id).addEventListener("change", () => saveSettings(true));
 });
-$("fontSize").addEventListener("input", saveSettings);
-$("opacity").addEventListener("input", saveSettings);
+$("fontSize").addEventListener("input", () => {
+  $("fontSizeVal").textContent = $("fontSize").value;
+  saveSettings(false);
+});
+$("opacity").addEventListener("input", () => {
+  $("opacityVal").textContent = Number($("opacity").value).toFixed(2);
+  saveSettings(false);
+});
 
 $("clearVocab").addEventListener("click", async () => {
   if (!confirm("确定清空全部生词？")) return;
@@ -230,12 +280,26 @@ $("exportVocab").addEventListener("click", async () => {
     alert("生词本为空");
     return;
   }
-  // Anki-friendly TSV: word \t meaning \t context
-  const lines = vocab.map(
-    (v) =>
-      `${v.word}\t${(v.meaning || "").replace(/\t/g, " ")}\t${(v.context || "").replace(/\t/g, " ")}`
-  );
-  const blob = new Blob([lines.join("\n")], {
+  // Anki-friendly TSV: word · meaning · phonetic · context · start · end · jump URL
+  const lines = [
+    "word\tmeaning\tphonetic\tcontext\tstart\tend\tvideo",
+    ...vocab.map((v) => {
+      const cells = [
+        v.word,
+        v.meaning || "",
+        v.phonetic || "",
+        v.context || "",
+        typeof v.start === "number" ? String(v.start) : "",
+        typeof v.end === "number" ? String(v.end) : "",
+        vocabWatchUrl(v) ||
+          (v.videoId
+            ? `https://www.youtube.com/watch?v=${v.videoId}`
+            : v.videoTitle || ""),
+      ].map((c) => String(c).replace(/\t/g, " ").replace(/\r?\n/g, " "));
+      return cells.join("\t");
+    }),
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], {
     type: "text/tab-separated-values;charset=utf-8",
   });
   const url = URL.createObjectURL(blob);

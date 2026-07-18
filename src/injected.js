@@ -253,76 +253,54 @@
     }
   }
 
+  function reply(type, requestId, payload = {}) {
+    window.postMessage(
+      { source: "sublearn-page", type, requestId, ...payload },
+      "*"
+    );
+  }
+
   window.addEventListener("message", async (event) => {
     if (event.source !== window) return;
     const data = event.data;
     if (!data || data.source !== "sublearn-content") return;
 
-    if (data.type === "GET_CAPTION_TRACKS") {
-      window.postMessage(
-        {
-          source: "sublearn-page",
-          type: "CAPTION_TRACKS",
-          requestId: data.requestId,
+    switch (data.type) {
+      case "GET_CAPTION_TRACKS":
+        reply("CAPTION_TRACKS", data.requestId, {
           videoId: getVideoId(),
           tracks: listCaptionTracks(),
           hasPlayer: !!getPlayer(),
           hasPlayerResponse: !!getPlayerResponse(),
-        },
-        "*"
-      );
-    }
+        });
+        break;
 
-    if (data.type === "FETCH_CAPTION") {
-      const result = await fetchCaptionText(data.baseUrl || "");
-      window.postMessage(
-        {
-          source: "sublearn-page",
-          type: "CAPTION_TEXT",
-          requestId: data.requestId,
-          ...result,
-        },
-        "*"
-      );
-    }
+      case "FETCH_CAPTION": {
+        const result = await fetchCaptionText(data.baseUrl || "");
+        reply("CAPTION_TEXT", data.requestId, result);
+        break;
+      }
 
-    if (data.type === "ENABLE_CAPTIONS") {
-      const ok = enableCaptions(data.lang || "en");
-      window.postMessage(
-        {
-          source: "sublearn-page",
-          type: "CAPTIONS_ENABLED",
-          requestId: data.requestId,
-          ok,
-        },
-        "*"
-      );
-    }
+      case "ENABLE_CAPTIONS":
+        reply("CAPTIONS_ENABLED", data.requestId, {
+          ok: enableCaptions(data.lang || "en"),
+        });
+        break;
 
-    if (data.type === "GET_CAPTURED_CAPTION") {
-      window.postMessage(
-        {
-          source: "sublearn-page",
-          type: "CAPTURED_CAPTION",
-          requestId: data.requestId,
+      case "GET_CAPTURED_CAPTION":
+        reply("CAPTURED_CAPTION", data.requestId, {
           ok: !!(capturedCaption && capturedCaption.text),
           text: capturedCaption?.text || "",
           url: capturedCaption?.url || "",
-        },
-        "*"
-      );
-    }
+        });
+        break;
 
-    if (data.type === "PING") {
-      window.postMessage(
-        {
-          source: "sublearn-page",
-          type: "PONG",
-          requestId: data.requestId,
-          videoId: getVideoId(),
-        },
-        "*"
-      );
+      case "PING":
+        reply("PONG", data.requestId, { videoId: getVideoId() });
+        break;
+
+      default:
+        break;
     }
   });
 
