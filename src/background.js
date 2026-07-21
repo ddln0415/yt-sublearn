@@ -4,13 +4,37 @@
  */
 importScripts("shared.js");
 
+// ========== Constants & Configuration ==========
 const DEFAULT_SETTINGS = SL_DEFAULT_SETTINGS;
-
-// In-memory translation cache (service worker may restart; best-effort)
-const translateCache = new Map();
+const INNERTUBE_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const TRANSLATE_CACHE_MAX = 800;
+const VOCAB_MAX_SIZE = 2000;
+const SERVER_URL = "http://127.0.0.1:8123/api/vocab";
+
+// Translation cache (service worker may restart; best-effort)
+const translateCache = new Map();
 // In-flight de-dupe: same text concurrent requests share one promise
 const translateInflight = new Map();
+
+// Innertube clients for caption fetching (ANDROID/IOS avoid WEB PoToken issues)
+const INNERTUBE_CLIENTS = [
+  {
+    clientName: "ANDROID",
+    clientVersion: "20.10.38",
+    androidSdkVersion: 30,
+    hl: "en",
+    gl: "US",
+  },
+  {
+    clientName: "IOS",
+    clientVersion: "20.10.4",
+    deviceMake: "Apple",
+    deviceModel: "iPhone16,2",
+    hl: "en",
+    gl: "US",
+  },
+];
 
 function cacheKey(text, from, to) {
   return `${from}|${to}|${text}`;
@@ -823,28 +847,6 @@ async function lookupWord(word, context = "") {
 }
 
 // --- YouTube captions via Innertube (ANDROID/IOS avoid WEB PoToken / exp=xpe) ---
-const INNERTUBE_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
-const UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-
-const INNERTUBE_CLIENTS = [
-  {
-    clientName: "ANDROID",
-    clientVersion: "20.10.38",
-    androidSdkVersion: 30,
-    hl: "en",
-    gl: "US",
-  },
-  {
-    clientName: "IOS",
-    clientVersion: "20.10.4",
-    deviceMake: "Apple",
-    deviceModel: "iPhone16,2",
-    hl: "en",
-    gl: "US",
-  },
-];
-
 function scoreTrack(t, preferred = "en") {
   return slScoreCaptionTrack(t, preferred);
 }
@@ -1228,7 +1230,7 @@ async function broadcastVocabUpdate() {
 
 async function syncVocabFromServer() {
   try {
-    const res = await fetch("http://127.0.0.1:8123/api/vocab");
+    const res = await fetch(SERVER_URL);
     if (!res.ok) return;
     const serverVocab = await res.json();
     const { vocab = [] } = await chrome.storage.local.get("vocab");
@@ -1242,7 +1244,7 @@ async function syncVocabFromServer() {
     for (const [wordLower, item] of localMap.entries()) {
       if (!serverMap.has(wordLower)) {
         try {
-          await fetch("http://127.0.0.1:8123/api/vocab", {
+          await fetch(SERVER_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(item)
@@ -1283,7 +1285,7 @@ async function syncVocabFromServer() {
 
         if (serverChanged) {
           try {
-            await fetch("http://127.0.0.1:8123/api/vocab", {
+            await fetch(SERVER_URL, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(localItem)
@@ -1295,7 +1297,7 @@ async function syncVocabFromServer() {
 
     if (changed) {
       const sortedVocab = vocab.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-      await chrome.storage.local.set({ vocab: sortedVocab.slice(0, 2000) });
+      await chrome.storage.local.set({ vocab: sortedVocab.slice(0, VOCAB_MAX_SIZE) });
       await broadcastVocabUpdate();
     }
   } catch (e) {
@@ -1398,11 +1400,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           );
           if (!exists) {
             vocab.unshift(item);
-            await chrome.storage.local.set({ vocab: vocab.slice(0, 2000) });
+            await chrome.storage.local.set({ vocab: vocab.slice(0, VOCAB_MAX_SIZE) });
             await broadcastVocabUpdate();
             // Sync to server
             try {
-              fetch("http://127.0.0.1:8123/api/vocab", {
+              fetch(SERVER_URL, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(item)
@@ -1429,7 +1431,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             await broadcastVocabUpdate();
             if (targetItem) {
               try {
-                fetch("http://127.0.0.1:8123/api/vocab", {
+                fetch(SERVER_URL, {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify(targetItem)
@@ -1462,7 +1464,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             await broadcastVocabUpdate();
             if (targetItem) {
               try {
-                fetch("http://127.0.0.1:8123/api/vocab", {
+                fetch(SERVER_URL, {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify(targetItem)
@@ -1484,7 +1486,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           // Sync delete to server
           if (targetItem) {
             try {
-              fetch(`http://127.0.0.1:8123/api/vocab/${targetItem.id}`, {
+              fetch(`${SERVER_URL}/${targetItem.id}`, {
                 method: "DELETE"
               }).catch(e => console.log("Sync remove vocab failed:", e));
             } catch (_) {}
@@ -1497,7 +1499,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           sendResponse({ ok: true });
           // Sync clear to server
           try {
-            fetch("http://127.0.0.1:8123/api/vocab/clear", {
+            fetch(`${SERVER_URL}/clear`, {
               method: "POST"
             }).catch(e => console.log("Sync clear vocab failed:", e));
           } catch (_) {}
