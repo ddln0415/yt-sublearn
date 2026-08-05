@@ -1,0 +1,465 @@
+/* SubLearn — Web Article Reading Styles */
+
+:root {
+  --sl-article-accent: #6366f1;
+  --sl-article-accent-hover: #4f46e5;
+  --sl-article-bg: #1e1e2e;
+  --sl-article-card-bg: #2b2b3d;
+  --sl-article-border: rgba(255, 255, 255, 0.12);
+  --sl-article-text: #f3f4f6;
+  --sl-article-subtext: #9ca3af;
+  --sl-article-zh: #a6ccf5;
+  --sl-article-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  --sl-article-radius: 12px;
+}
+
+/* In-Page Bilingual Translation Styles */
+.sl-inpage-trans {
+  display: block !important;
+  font-size: 0.95em !important;
+  line-height: 1.6 !important;
+  margin-top: 4px !important;
+  margin-bottom: 12px !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+  word-break: break-word !important;
+  text-align: left !important;
+}
+
+.sl-inpage-trans.sl-light-bg,
+.sl-inpage-trans:not(.sl-dark-bg) {
+  color: #1d4ed8 !important; /* Vibrant high-contrast blue for white/light backgrounds */
+}
+
+.sl-inpage-trans.sl-dark-bg {
+  color: #a6ccf5 !important; /* Light sky blue for dark backgrounds */
+}
+
+.sl-inpage-trans font {
+  color: inherit !important;
+}
+
+.sl-inpage-heading-trans {
+  font-size: 0.85em !important;
+  margin-left: 10px !important;
+  opacity: 0.9 !important;
+  font-weight: normal !important;
+  color: inherit !important;
+}
+
+/* Floating Assistant Button */
+#sublearn-float-widget {
+  position: fixed !important;
+  bottom: 28px !important;
+  right: 28px !important;
+  z-index: 2147483647 !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  user-select: none !important;
+}
+
+.sl-float-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--sl-article-accent);
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 30px;
+  box-shadow: 0 4px 20px rgba(99, 102, 241, 0.4);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition: all 0.25s ease;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.sl-float-btn:hover {
+  background: var(--sl-article-accent-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 24px rgba(99, 102, 241, 0.6);
+}
+
+.sl-float-btn .sl-logo-icon {
+  font-size: 16px;
+}
+
+.sl-float-menu {
+  position: absolute;
+  bottom: 50px;
+  right: 0;
+  width: 230px;
+  background: var(--sl-article-bg);
+  border: 1px solid var(--sl-article-border);
+  border-radius: var(--sl-article-radius);
+  box-shadow: var(--sl-article-shadow);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  opacity: 0;
+  transform: translateY(10px) scale(0.95);
+  pointer-events: none;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sl-float-menu.sl-active {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.sl-menu-item, .sl-float-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--sl-article-text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.sl-menu-item:hover, .sl-float-menu-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sl-menu-item .sl-item-left, .sl-float-menu-item .sl-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sl-menu-item.sl-reader-btn, .sl-float-menu-item.sl-reader-btn {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #fff;
+  font-weight: 600;
+}
+
+.sl-menu-item.sl-reader-btn:hover, .sl-float-menu-item.sl-reader-btn:hover {
+  opacity: 0.9;
+}
+
+/* Floating Dictionary Tooltip Modal */
+#sublearn-dict-modal {
+  position: fixed !important;
+  z-index: 2147483647 !important;
+  width: 340px;
+  background: var(--sl-article-bg);
+  border: 1px solid var(--sl-article-border);
+  border-radius: var(--sl-article-radius);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  color: var(--sl-article-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  box-sizing: border-box;
+  animation: slFadeIn 0.2s ease;
+}
+
+@keyframes slFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.sl-dict-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 8px;
+}
+
+.sl-dict-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.sl-dict-word {
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.sl-dict-phonetic {
+  font-size: 12px;
+  color: var(--sl-article-subtext);
+}
+
+.sl-dict-audio-btn {
+  background: rgba(99, 102, 241, 0.2);
+  color: #a5b4fc;
+  border: none;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.sl-dict-audio-btn:hover {
+  background: var(--sl-article-accent);
+  color: #ffffff;
+}
+
+.sl-dict-zh {
+  font-size: 14px;
+  color: #a6ccf5 !important;
+  margin-bottom: 10px;
+  font-weight: 500;
+  background: rgba(166, 204, 245, 0.12);
+  padding: 6px 10px;
+  border-radius: 6px;
+  line-height: 1.4;
+}
+
+.sl-dict-meanings {
+  max-height: 180px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding-right: 4px;
+}
+
+.sl-dict-meanings::-webkit-scrollbar {
+  width: 4px;
+}
+.sl-dict-meanings::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+
+.sl-meaning-item {
+  margin-bottom: 8px;
+}
+
+.sl-pos-tag {
+  font-style: italic;
+  font-weight: 600;
+  color: #c084fc;
+  margin-right: 6px;
+}
+
+.sl-dict-example {
+  font-size: 12px;
+  color: var(--sl-article-subtext);
+  margin-top: 2px;
+  padding-left: 8px;
+  border-left: 2px solid rgba(255, 255, 255, 0.2);
+}
+
+.sl-dict-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sl-add-vocab-btn {
+  width: 100%;
+  background: var(--sl-article-accent);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.2s;
+}
+
+.sl-add-vocab-btn:hover {
+  background: var(--sl-article-accent-hover);
+}
+
+.sl-add-vocab-btn.sl-saved {
+  background: #10b981;
+}
+
+/* Hard Word Highlight */
+.sl-hard-word {
+  border-bottom: 2px dashed #f59e0b !important;
+  background-color: rgba(245, 158, 11, 0.12) !important;
+  cursor: pointer !important;
+  transition: all 0.2s !important;
+  border-radius: 2px !important;
+}
+
+.sl-hard-word:hover {
+  background-color: rgba(245, 158, 11, 0.28) !important;
+}
+
+/* Saved Vocabulary Word Highlight */
+.sl-hard-word.sl-saved {
+  border-bottom: 2px solid #10b981 !important;
+  background-color: rgba(16, 185, 129, 0.15) !important;
+}
+
+.sl-hard-word.sl-saved:hover {
+  background-color: rgba(16, 185, 129, 0.3) !important;
+}
+
+/* Reader View Overlay / Modal */
+#sublearn-reader-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: rgba(15, 15, 23, 0.95);
+  backdrop-filter: blur(12px);
+  z-index: 9999999;
+  display: flex;
+  justify-content: center;
+  overflow-y: auto;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  color: var(--sl-article-text);
+  box-sizing: border-box;
+}
+
+.sl-reader-container {
+  width: 100%;
+  max-width: 860px;
+  padding: 40px 24px 80px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.sl-reader-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--sl-article-border);
+  padding-bottom: 20px;
+}
+
+.sl-reader-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.3;
+  margin-bottom: 8px;
+}
+
+.sl-reader-meta {
+  font-size: 13px;
+  color: var(--sl-article-subtext);
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.sl-reader-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.sl-reader-btn-icon {
+  background: var(--sl-article-card-bg);
+  color: var(--sl-article-text);
+  border: 1px solid var(--sl-article-border);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s;
+}
+
+.sl-reader-btn-icon:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.sl-reader-btn-icon.sl-close {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.sl-reader-btn-icon.sl-close:hover {
+  background: #ef4444;
+  color: #fff;
+}
+
+.sl-reader-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sl-reader-paragraph {
+  background: var(--sl-article-card-bg);
+  border: 1px solid var(--sl-article-border);
+  border-radius: var(--sl-article-radius);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.sl-reader-sentence {
+  line-height: 1.7;
+  font-size: 17px;
+}
+
+.sl-reader-word {
+  cursor: pointer;
+  padding: 1px 3px;
+  border-radius: 4px;
+  transition: background 0.15s, color 0.15s;
+  display: inline-block;
+}
+
+.sl-reader-word:hover {
+  background: rgba(99, 102, 241, 0.3);
+  color: #a5b4fc;
+}
+
+.sl-reader-translation {
+  font-size: 15px;
+  color: #a6ccf5 !important;
+  background: rgba(166, 204, 245, 0.08);
+  padding: 8px 12px;
+  border-radius: 6px;
+  border-left: 3px solid #60a5fa;
+  margin-top: 4px;
+}
+
+.sl-reader-sentence-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sl-reader-mini-btn {
+  background: transparent;
+  border: none;
+  color: var(--sl-article-subtext);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: color 0.2s, background 0.2s;
+}
+
+.sl-reader-mini-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}

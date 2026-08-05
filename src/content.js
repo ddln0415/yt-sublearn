@@ -50,18 +50,34 @@
   function sleep(ms) {
     return new Promise((r) => setTimeout(r, ms));
   }
-  function send(msg) {
+  function send(msg, timeoutMs = 8000) {
     return new Promise((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false, error: "timeout" });
+        }
+      }, timeoutMs);
+
       try {
         chrome.runtime.sendMessage(msg, (res) => {
-          if (chrome.runtime.lastError) {
-            resolve({ ok: false, error: chrome.runtime.lastError.message });
-          } else {
-            resolve(res || { ok: false });
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            if (chrome.runtime.lastError) {
+              resolve({ ok: false, error: chrome.runtime.lastError.message });
+            } else {
+              resolve(res || { ok: false });
+            }
           }
         });
       } catch (e) {
-        resolve({ ok: false, error: String(e) });
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve({ ok: false, error: String(e) });
+        }
       }
     });
   }
@@ -73,15 +89,22 @@
     return m ? m[1] : "";
   }
 
-  function getVideoEl() {
-    return (
-      document.querySelector("#movie_player video.html5-main-video") ||
-      document.querySelector("#movie_player video") ||
-      document.querySelector("ytd-player video") ||
-      document.querySelector("video.html5-main-video") ||
-      document.querySelector("video")
-    );
-  }
+    // 缓存 videoEl 引用，避免高频 timeupdate 时频繁执行多重 querySelector
+    let cachedVideoEl = null;
+
+    function getVideoEl() {
+      if (cachedVideoEl && document.body.contains(cachedVideoEl)) {
+        return cachedVideoEl;
+      }
+      cachedVideoEl = (
+        document.querySelector("#movie_player video.html5-main-video") ||
+        document.querySelector("#movie_player video") ||
+        document.querySelector("ytd-player video") ||
+        document.querySelector("video.html5-main-video") ||
+        document.querySelector("video")
+      );
+      return cachedVideoEl;
+    }
 
   // ---------- page bridge (MAIN world injected.js) ----------
   window.addEventListener("message", (event) => {
@@ -273,15 +296,48 @@
     };
   }
 
+  function translationCacheFingerprint(cues) {
+    const engine = STATE.settings?.translationEngine || "glm";
+    const model =
+      engine === "siliconflow"
+        ? STATE.settings?.siliconflowModel || ""
+        : engine === "gemini"
+        ? STATE.settings?.geminiModel || ""
+        : engine === "glm"
+        ? STATE.settings?.glmModel || ""
+        : "";
+    return `${engine}|${model}|${cueTextFingerprint(cues)}`;
+  }
+
+  function getTranslationCacheKey(videoId) {
+    const engine = STATE.settings?.translationEngine || "glm";
+    const sfModel =
+      engine === "siliconflow"
+        ? `_${STATE.settings?.siliconflowModel || ""}`
+        : engine === "gemini"
+        ? `_${STATE.settings?.geminiModel || ""}`
+        : engine === "glm"
+        ? `_${STATE.settings?.glmModel || ""}`
+        : "";
+    return `tr_${engine}${sfModel}_${videoId}`;
+  }
+
   async function loadCachedTranslations(videoId, cues) {
     try {
-      const key = `tr_${videoId}`;
+      const key = getTranslationCacheKey(videoId);
       const stored = await chrome.storage.local.get(key);
       const cache = stored[key];
-      if (!cache?.translations?.length || cache.fp !== cueTextFingerprint(cues)) {
+      if (
+        !cache?.translations?.length ||
+        cache.fp !== translationCacheFingerprint(cues)
+      ) {
         return false;
       }
       if (cache.translations.length !== cues.length) return false;
+      const filledCount = cache.translations.filter(Boolean).length;
+      if (filledCount < Math.max(1, cues.length * 0.3)) {
+        return false;
+      }
       for (let i = 0; i < cues.length; i++) {
         cues[i].translation = cache.translations[i] || "";
       }
@@ -293,14 +349,14 @@
 
   async function saveCachedTranslations(videoId, cues) {
     try {
-      const key = `tr_${videoId}`;
+      const key = getTranslationCacheKey(videoId);
       const translations = cues.map((c) => c.translation || "");
       // Only cache if most sentences translated
       const filled = translations.filter(Boolean).length;
       if (filled < cues.length * 0.5) return;
       await chrome.storage.local.set({
         [key]: {
-          fp: cueTextFingerprint(cues),
+          fp: translationCacheFingerprint(cues),
           translations,
           at: Date.now(),
         },
@@ -308,6 +364,27 @@
       // Prune old translation caches (keep newest 30 video entries)
       pruneTranslationCache().catch(() => {});
     } catch (_) {}
+  }
+
+  /** Drop in-memory + local translation cache for current video and re-fetch. */
+  async function retranslateCurrentVideo() {
+    const videoId = STATE.videoId || getVideoId();
+    if (!videoId) return;
+    if (!STATE.cues.length) {
+      await loadCuesForVideo(videoId);
+      return;
+    }
+    for (const c of STATE.cues) c.translation = "";
+    try {
+      const all = await chrome.storage.local.get(null);
+      const toRemove = Object.keys(all).filter((k) => k.startsWith("tr_") && k.endsWith(`_${videoId}`));
+      if (toRemove.length) await chrome.storage.local.remove(toRemove);
+    } catch (_) {}
+    const token = ++STATE.loadToken;
+    updatePanelTranslations(0, STATE.cues.length);
+    if (STATE.activeIndex >= 0) renderCue(STATE.activeIndex);
+    showToast("正在通过新引擎进行翻译…");
+    await translateCuesProgressive(token, videoId);
   }
 
   async function pruneTranslationCache() {
@@ -321,51 +398,427 @@
     if (drop.length) await chrome.storage.local.remove(drop);
   }
 
-  async function translateCuesProgressive(token, videoId) {
-    if (!STATE.cues.length) return;
-    const BATCH = 32;
+  function toBcp47(lang) {
+    const l = String(lang || "").toLowerCase();
+    if (l.startsWith("zh")) return "zh";
+    if (l.startsWith("en")) return "en";
+    return l.split("-")[0] || "en";
+  }
+
+  /**
+   * Built-in offline AI in the page context (Translator / Gemini Nano).
+   * Preferred over service worker — Chrome AI APIs are more reliable here.
+   */
+  async function translateBatchBuiltinLocal(texts, from, to) {
+    const sourceLanguage = toBcp47(from);
+    const targetLanguage = toBcp47(to);
+
+    const TranslatorAPI =
+      typeof Translator !== "undefined"
+        ? Translator
+        : typeof ai !== "undefined" && ai?.translator
+          ? ai.translator
+          : typeof window !== "undefined" && window?.ai?.translator
+            ? window.ai.translator
+            : typeof translation !== "undefined"
+              ? translation
+              : null;
+
+    if (TranslatorAPI) {
+      try {
+        let avail = "readily";
+        if (typeof TranslatorAPI.availability === "function") {
+          avail = await TranslatorAPI.availability({ sourceLanguage, targetLanguage });
+        } else if (typeof TranslatorAPI.capabilities === "function") {
+          const caps = await TranslatorAPI.capabilities({ sourceLanguage, targetLanguage });
+          avail = caps?.available || caps;
+        }
+        if (avail !== "no" && avail !== "unavailable") {
+          const createOpts = {
+            sourceLanguage,
+            targetLanguage,
+            monitor(m) {
+              if (m && typeof m.addEventListener === "function") {
+                m.addEventListener("downloadprogress", (e) => {
+                  const p = e.total > 0 ? Number(((e.loaded / e.total) * 100).toFixed(1)) : 0;
+                  console.log(`[SubLearn Content] Translator 下载进度: ${p}%`);
+                });
+              }
+            }
+          };
+          const translator = typeof TranslatorAPI.create === "function"
+            ? await TranslatorAPI.create(createOpts)
+            : await TranslatorAPI.createTranslator(createOpts);
+
+          const out = [];
+          for (const t of texts) {
+            if (!t?.trim()) {
+              out.push("");
+              continue;
+            }
+            out.push(String(await translator.translate(t)));
+          }
+          if (typeof translator.destroy === "function") {
+            try { translator.destroy(); } catch (_) {}
+          }
+          return out;
+        }
+      } catch (e) {
+        console.warn("[SubLearn Content] Translator local fail, try LanguageModel", e);
+      }
+    }
+
+    const LM =
+      typeof LanguageModel !== "undefined"
+        ? LanguageModel
+        : typeof ai !== "undefined" && ai?.languageModel
+          ? ai.languageModel
+          : typeof window !== "undefined" && window?.ai?.languageModel
+            ? window.ai.languageModel
+            : null;
+    if (!LM) {
+      throw new Error("Built-in AI APIs not present");
+    }
+
+    const createOpts = {
+      temperature: 0.2,
+      topK: 3,
+      monitor(m) {
+        if (m && typeof m.addEventListener === "function") {
+          m.addEventListener("downloadprogress", (e) => {
+            const p = e.total > 0 ? Number(((e.loaded / e.total) * 100).toFixed(1)) : 0;
+            console.log(`[SubLearn Content] Gemini Nano 下载进度: ${p}%`);
+          });
+        }
+      }
+    };
+
+    let session;
+    try {
+      session = await LM.create({
+        ...createOpts,
+        initialPrompts: [
+          {
+            role: "system",
+            content:
+              "You are a professional translator. Translate English subtitle lines to Simplified Chinese. Reply with ONLY the translation.",
+          },
+        ],
+      });
+    } catch (_) {
+      session = await LM.create({
+        ...createOpts,
+        systemPrompt:
+          "You are a professional translator. Translate English subtitle lines to Simplified Chinese. Reply with ONLY the translation.",
+      });
+    }
+
+    const out = [];
+    for (const t of texts) {
+      if (!t?.trim()) {
+        out.push("");
+        continue;
+      }
+      const reply = await session.prompt(`Translate to Simplified Chinese:\n${t}`);
+      out.push(String(reply || "").trim());
+    }
+    if (typeof session.destroy === "function") {
+      try {
+        session.destroy();
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  async function translateBatch(texts, from, to) {
+    const engine = STATE.settings?.translationEngine || "google";
+    if (engine === "builtin") {
+      try {
+        const local = await translateBatchBuiltinLocal(texts, from, to);
+        if (local?.length) return { ok: true, translations: local };
+      } catch (e) {
+        console.warn("[SubLearn] local builtin AI fail, try background", e);
+      }
+    }
+    return send({ type: "TRANSLATE_BATCH", texts, from, to });
+  }
+
+  async function translateOneLine(text, from, to) {
+    const res = await send({ type: "TRANSLATE_ONE", text, from, to });
+    if (res?.ok && res.text != null) return String(res.text);
+    // 回退 batch 单句
+    const batch = await translateBatch([text], from, to);
+    return batch?.ok ? batch.translations?.[0] || "" : "";
+  }
+
+  /** 播放到未译句时立即插队翻译（不阻塞主循环） */
+  const urgentTranslateInflight = new Set();
+  function cueNeedsTranslation(cue) {
+    return !!(cue && !cue.translation && !cue._trDone);
+  }
+  function ensureCueTranslated(index) {
+    if (index < 0 || index >= STATE.cues.length) return;
+    const cue = STATE.cues[index];
+    if (!cueNeedsTranslation(cue) || urgentTranslateInflight.has(index)) return;
+
+    const engine = STATE.settings?.translationEngine || "google";
+    if (engine === "glm" && !STATE.settings?.glmApiKey) return;
+    if (engine === "gemini" && !STATE.settings?.geminiApiKey) return;
+    if (engine === "siliconflow" && !STATE.settings?.siliconflowApiKey) return;
+
     const from = "en";
     const to = STATE.settings?.nativeLang || "zh-CN";
+    const loadToken = STATE.loadToken;
+    urgentTranslateInflight.add(index);
+
+    translateOneLine(cue.text, from, to)
+      .then((zh) => {
+        if (loadToken !== STATE.loadToken) return;
+        if (cue.translation) {
+          cue._trDone = true;
+          return;
+        }
+        if (zh) {
+          cue.translation = zh;
+          if (STATE.activeIndex === index) renderCue(index);
+          updatePanelTranslations(index, index + 1);
+        }
+        cue._trDone = true;
+      })
+      .catch((e) => {
+        console.warn("[SubLearn] urgent translate fail", e);
+        cue._trDone = true;
+      })
+      .finally(() => {
+        urgentTranslateInflight.delete(index);
+      });
+  }
+
+  async function translateCuesProgressive(token, videoId) {
+    if (!STATE.cues.length) return;
+    const engine = STATE.settings?.translationEngine || "google";
+    // LLM：当前句单译秒出 + 多路并行小批预取，避免「整批干等」
+    const isLlm =
+      engine === "glm" || engine === "gemini" || engine === "siliconflow";
+    const BATCH = isLlm ? 10 : engine === "google" ? 32 : 12;
+    const CONCURRENCY = 1;
+    const from = "en";
+    const to = STATE.settings?.nativeLang || "zh-CN";
+
+    // 与读缓存并行：立刻开当前句单译，尽量缩短首屏等待
+    const focus0 = STATE.activeIndex >= 0 ? STATE.activeIndex : 0;
+    ensureCueTranslated(focus0);
+    // 再预取紧随其后的 1–2 句
+    ensureCueTranslated(focus0 + 1);
+    ensureCueTranslated(focus0 + 2);
 
     // Apply cache first — skip network if hit
     const cached = await loadCachedTranslations(videoId, STATE.cues);
     if (token !== STATE.loadToken) return;
     if (cached) {
       if (STATE.activeIndex >= 0) renderCue(STATE.activeIndex);
-      renderPanelList();
+      updatePanelTranslations(0, STATE.cues.length);
       updateStatus(`就绪 · ${STATE.cues.length} 句`);
       return;
     }
 
-    for (let i = 0; i < STATE.cues.length; i += BATCH) {
-      if (token !== STATE.loadToken) return;
-      const slice = STATE.cues.slice(i, i + BATCH);
-      // Skip already-translated (partial resume)
-      if (slice.every((c) => c.translation)) continue;
-      const texts = slice.map((c) => c.text);
-      const tr = await send({
-        type: "TRANSLATE_BATCH",
-        texts,
-        from,
-        to,
-      });
-      if (token !== STATE.loadToken) return;
-      const translations = tr?.ok ? tr.translations : null;
-      if (translations) {
-        for (let j = 0; j < slice.length; j++) {
-          STATE.cues[i + j].translation = translations[j] || "";
-        }
-        if (STATE.activeIndex >= i && STATE.activeIndex < i + BATCH) {
-          renderCue(STATE.activeIndex);
-        }
-        updatePanelTranslations(i, i + slice.length);
-      }
-      updateStatus(
-        `翻译中… ${Math.min(i + BATCH, STATE.cues.length)}/${STATE.cues.length}`
+    if (engine === "glm" && !STATE.settings?.glmApiKey) {
+      updateStatus("请先在设置中填写 GLM API Key");
+      showToast("⚠️ 请先在扩展设置中填写 GLM API Key！", 4500);
+      return;
+    }
+
+    if (engine === "gemini" && !STATE.settings?.geminiApiKey) {
+      updateStatus("请先在设置中填写 Gemini API Key");
+      showToast("⚠️ 请先在扩展设置中填写 Gemini API Key！", 4500);
+      return;
+    }
+
+    if (engine === "siliconflow" && !STATE.settings?.siliconflowApiKey) {
+      updateStatus("请先在设置中填写 SiliconFlow API Key");
+      showToast("⚠️ 请先在扩展设置中填写 SiliconFlow API Key！", 4500);
+      return;
+    }
+
+    const totalCues = STATE.cues.length;
+    // 已被 worker 认领、尚未写回的索引，防止并行重复请求
+    const claimed = new Set();
+
+    function countFilled() {
+      return STATE.cues.reduce(
+        (n, c) => n + (c.translation || c._trDone ? 1 : 0),
+        0
       );
     }
+
+    function applyTranslations(indices, translations) {
+      if (!translations?.length || !indices?.length) {
+        indices?.forEach((i) => claimed.delete(i));
+        return 0;
+      }
+      let wrote = 0;
+      let minI = indices[0];
+      let maxI = indices[0];
+      for (let j = 0; j < indices.length; j++) {
+        const idx = indices[j];
+        claimed.delete(idx);
+        const zh = translations[j] || "";
+        minI = Math.min(minI, idx);
+        maxI = Math.max(maxI, idx);
+        STATE.cues[idx]._trDone = true;
+        // 紧急单译可能已写入，不覆盖非空结果
+        if (STATE.cues[idx].translation) continue;
+        STATE.cues[idx].translation = zh;
+        if (zh) wrote++;
+      }
+      if (STATE.activeIndex >= minI && STATE.activeIndex <= maxI) {
+        renderCue(STATE.activeIndex);
+      }
+      updatePanelTranslations(minI, maxI + 1);
+      return wrote;
+    }
+
+    /** 认领从 preferFrom 起最多 maxN 条未译连续句 */
+    function claimSegment(preferFrom, maxN) {
+      let start = -1;
+      for (let i = Math.max(0, preferFrom); i < totalCues; i++) {
+        if (cueNeedsTranslation(STATE.cues[i]) && !claimed.has(i)) {
+          start = i;
+          break;
+        }
+      }
+      if (start < 0) {
+        for (let i = 0; i < totalCues; i++) {
+          if (cueNeedsTranslation(STATE.cues[i]) && !claimed.has(i)) {
+            start = i;
+            break;
+          }
+        }
+      }
+      if (start < 0) return null;
+      const indices = [];
+      for (let i = start; i < totalCues && indices.length < maxN; i++) {
+        if (!cueNeedsTranslation(STATE.cues[i]) || claimed.has(i)) {
+          if (indices.length) break;
+          continue;
+        }
+        if (indices.length && i !== indices[indices.length - 1] + 1) break;
+        claimed.add(i);
+        indices.push(i);
+      }
+      return indices.length ? indices : null;
+    }
+
+    async function translateIndices(indices) {
+      if (!indices?.length) return 0;
+      if (token !== STATE.loadToken) {
+        indices.forEach((i) => claimed.delete(i));
+        return 0;
+      }
+      // 单句走 ONE，延迟更低
+      try {
+        if (indices.length === 1) {
+          const zh = await translateOneLine(
+            STATE.cues[indices[0]].text,
+            from,
+            to
+          );
+          if (token !== STATE.loadToken) {
+            indices.forEach((i) => claimed.delete(i));
+            return 0;
+          }
+          return applyTranslations(indices, [zh]);
+        }
+        const texts = indices.map((i) => STATE.cues[i].text);
+        const tr = await translateBatch(texts, from, to);
+        if (token !== STATE.loadToken) {
+          indices.forEach((i) => claimed.delete(i));
+          return 0;
+        }
+        if (!tr?.ok) {
+          indices.forEach((i) => claimed.delete(i));
+          return 0;
+        }
+        return applyTranslations(indices, tr.translations);
+      } catch (err) {
+        console.warn("[SubLearn] translateIndices fail", err);
+        indices.forEach((i) => claimed.delete(i));
+        return 0;
+      }
+    }
+
+    updateStatus(`翻译中… 0/${totalCues}`);
+
+    // 先等当前句紧急单译一小会儿，让用户尽快看到中文（最多 ~1.2s）
+    const t0 = Date.now();
+    while (
+      token === STATE.loadToken &&
+      !STATE.cues[focus0]?.translation &&
+      Date.now() - t0 < 1200
+    ) {
+      await sleep(40);
+    }
+    if (STATE.cues[focus0]?.translation) {
+      renderCue(focus0);
+      updateStatus(`翻译中… ${countFilled()}/${totalCues}`);
+    }
+
+    // 多 worker 并行：始终优先播放位置前方
+    let consecutiveEmpty = 0;
+    async function worker(workerId) {
+      while (token === STATE.loadToken) {
+        if (countFilled() >= totalCues) return;
+        const focus = STATE.activeIndex >= 0 ? STATE.activeIndex : 0;
+        // worker0 紧跟播放点；其它 worker 略向前探，铺满缓冲
+        const prefer =
+          workerId === 0 ? focus : focus + workerId * BATCH;
+        const indices = claimSegment(prefer, BATCH);
+        if (!indices) {
+          // 可能全被 claim 或已填满
+          if (countFilled() + claimed.size >= totalCues) {
+            // 等其它 worker 完成
+            await sleep(80);
+            if (countFilled() >= totalCues) return;
+            if (claimed.size === 0) return;
+            continue;
+          }
+          consecutiveEmpty++;
+          if (consecutiveEmpty > 20) return;
+          await sleep(60);
+          continue;
+        }
+        consecutiveEmpty = 0;
+        const wrote = await translateIndices(indices);
+        if (token !== STATE.loadToken) return;
+        if (wrote === 0 && indices.every((i) => !STATE.cues[i].translation)) {
+          // 失败：短暂退避，避免打爆 API
+          await sleep(200 * (workerId + 1));
+        }
+        updateStatus(`翻译中… ${countFilled()}/${totalCues}`);
+      }
+    }
+
+    await Promise.all(
+      Array.from({ length: CONCURRENCY }, (_, id) => worker(id))
+    );
+
     if (token === STATE.loadToken) {
-      updateStatus(`就绪 · ${STATE.cues.length} 句`);
+      const filled = STATE.cues.filter((c) => c.translation).length;
+      if (filled === 0 && engine === "builtin") {
+        updateStatus("内置 AI 不可用，请换 GLM / Gemini / Google 或更新 Chrome");
+        showToast("⚠️ 内置 AI 未就绪：请先在扩展弹窗中点击『初始化 / 下载内置 AI 模型』", 5000);
+      } else if (filled === 0 && engine === "glm") {
+        updateStatus("GLM 翻译失败，请检查 API Key / 网络");
+        showToast("⚠️ GLM 翻译失败，请检查 API Key / 网络设置", 5000);
+      } else if (filled === 0 && engine === "gemini") {
+        updateStatus("Gemini 翻译失败，请检查 API Key / 网络");
+        showToast("⚠️ Gemini 翻译失败，请检查 API Key / 网络设置", 5000);
+      } else if (filled === 0 && engine === "siliconflow") {
+        updateStatus("SiliconFlow 翻译失败，请检查 API Key / 网络");
+        showToast("⚠️ SiliconFlow 翻译失败，请检查 API Key / 网络设置", 5000);
+      } else {
+        updateStatus(`就绪 · ${STATE.cues.length} 句`);
+      }
       await saveCachedTranslations(videoId, STATE.cues);
     }
   }
@@ -660,6 +1113,10 @@
     root.classList.toggle("sl-disabled", !STATE.settings.enabled);
     // Only hide YT captions when we actually have our own cues
     hideNativeCaptions(!!STATE.settings.enabled && STATE.cues.length > 0);
+    // 设置变更后，若当前句仍无译文则再插队一次
+    if (STATE.settings.enabled && STATE.activeIndex >= 0) {
+      ensureCueTranslated(STATE.activeIndex);
+    }
 
     root.style.setProperty("--sl-font-size", String(STATE.settings.fontSize || 20));
     root.style.setProperty("--sl-opacity", String(STATE.settings.opacity ?? 0.92));
@@ -773,6 +1230,8 @@
     native.textContent = cue.translation || "";
     target.classList.toggle("sl-has-text", !!cue.text);
     native.classList.toggle("sl-has-text", !!cue.translation);
+    // 切到未译句时立刻插队单译，避免干等后台大循环
+    if (!cue.translation) ensureCueTranslated(index);
 
     const prevActive = document.querySelector(".sl-panel-item.sl-active");
     if (prevActive) prevActive.classList.remove("sl-active");
@@ -785,23 +1244,52 @@
     }
   }
 
+  let panelScrollTimer = 0;
   function renderPanelList() {
     const list = $("#sl-panel-list");
     if (!list) return;
-    list.innerHTML = STATE.cues
-      .map(
-        (c, i) => `
-      <div class="sl-panel-item" data-i="${i}">
+
+    const total = STATE.cues.length;
+    if (total === 0) {
+      list.innerHTML = "";
+      return;
+    }
+
+    const ITEM_HEIGHT = 56;
+    const scrollTop = list.scrollTop || 0;
+    const containerHeight = list.clientHeight || 400;
+    const BUFFER = 15;
+
+    const startIndex = Math.max(0, Math.floor(scrollTop / ITEM_HEIGHT) - BUFFER);
+    const endIndex = Math.min(total, Math.ceil((scrollTop + containerHeight) / ITEM_HEIGHT) + BUFFER);
+
+    const topSpacer = startIndex * ITEM_HEIGHT;
+    const bottomSpacer = (total - endIndex) * ITEM_HEIGHT;
+
+    let itemsHtml = `<div style="height: ${topSpacer}px;"></div>`;
+    for (let i = startIndex; i < endIndex; i++) {
+      const c = STATE.cues[i];
+      const activeClass = i === STATE.activeIndex ? " sl-active" : "";
+      itemsHtml += `
+      <div class="sl-panel-item${activeClass}" data-i="${i}">
         <div class="sl-panel-time">${formatTime(c.start)}</div>
         <div class="sl-panel-en">${tokenizeSidebarWords(c.text, i)}</div>
         <div class="sl-panel-zh">${escapeHtml(c.translation || "")}</div>
-      </div>`
-      )
-      .join("");
+      </div>`;
+    }
+    itemsHtml += `<div style="height: ${bottomSpacer}px;"></div>`;
 
-    // Event delegation (one listener instead of N×items + N×words)
+    list.innerHTML = itemsHtml;
+
     if (!list.dataset.slBound) {
       list.dataset.slBound = "1";
+      list.addEventListener("scroll", () => {
+        if (!STATE.panelOpen || !STATE.cues.length) return;
+        clearTimeout(panelScrollTimer);
+        panelScrollTimer = setTimeout(() => {
+          renderPanelList();
+        }, 30);
+      });
       list.addEventListener("click", (e) => {
         const word = e.target.closest(".sl-word");
         if (word) {
@@ -817,9 +1305,12 @@
   }
 
   function scrollPanelToActive() {
-    document
-      .querySelector(`.sl-panel-item[data-i="${STATE.activeIndex}"]`)
-      ?.scrollIntoView({ block: "center" });
+    const list = $("#sl-panel-list");
+    if (!list || STATE.activeIndex < 0 || STATE.activeIndex >= STATE.cues.length) return;
+    const ITEM_HEIGHT = 56;
+    const targetScroll = Math.max(0, STATE.activeIndex * ITEM_HEIGHT - (list.clientHeight || 400) / 2 + ITEM_HEIGHT / 2);
+    list.scrollTop = targetScroll;
+    renderPanelList();
   }
 
 
@@ -895,6 +1386,9 @@
       }
       STATE.activeIndex = idx;
       renderCue(idx);
+      ensureCueTranslated(idx);
+      ensureCueTranslated(idx + 1);
+      ensureCueTranslated(idx + 2);
     }
 
     updateWordHighlight(t);
@@ -968,6 +1462,9 @@
       STATE.sentenceLoop = { start: cue.start, end: cue.end };
     }
     renderCue(index);
+    ensureCueTranslated(index);
+    ensureCueTranslated(index + 1);
+    ensureCueTranslated(index + 2);
     if (play) video.play().catch(() => {});
   }
 
@@ -1145,14 +1642,16 @@
     $("#sl-dict-word").textContent = entry.word;
     $("#sl-dict-phonetic").textContent = entry.phonetic || "";
     $("#sl-dict-audio").style.display = "inline-flex";
-    if (entry.zh) {
+    if (entry.zh && /[\u4e00-\u9fff]/.test(entry.zh)) {
       const prefix =
         entry.zhSource === "gloss" || entry.zhSource === "context"
           ? "语境"
           : "中文";
       $("#sl-dict-zh").textContent = `${prefix}：${entry.zh}`;
+      $("#sl-dict-zh").style.display = "block";
     } else {
-      $("#sl-dict-zh").textContent = "";
+      $("#sl-dict-zh").textContent = "暂无中文释义";
+      $("#sl-dict-zh").style.display = "block";
     }
 
     const body = (entry.meanings || [])
@@ -1209,7 +1708,7 @@
 
   // ---------- keyboard ----------
   function onKeyDown(e) {
-    if (!STATE.settings?.enabled) return;
+    if (!STATE.settings?.enabled || STATE.settings?.hotkeysEnabled === false) return;
     const tag = (e.target?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -1422,12 +1921,78 @@
     });
   }
 
+  function handleSettingsChange(newSettings) {
+    if (!newSettings) return;
+    const prevEngine = STATE.settings?.translationEngine || "glm";
+    const nextEngine = newSettings.translationEngine || "glm";
+    const prevModel = STATE.settings?.siliconflowModel || "";
+    const nextModel = newSettings.siliconflowModel || "";
+    const prevKey = STATE.settings?.siliconflowApiKey || "";
+    const nextKey = newSettings.siliconflowApiKey || "";
+
+    const prevGlmModel = STATE.settings?.glmModel || "";
+    const nextGlmModel = newSettings.glmModel || "";
+    const prevGlmKey = STATE.settings?.glmApiKey || "";
+    const nextGlmKey = newSettings.glmApiKey || "";
+
+    const prevGModel = STATE.settings?.geminiModel || "";
+    const nextGModel = newSettings.geminiModel || "";
+    const prevGKey = STATE.settings?.geminiApiKey || "";
+    const nextGKey = newSettings.geminiApiKey || "";
+
+    const engineChanged =
+      prevEngine !== nextEngine ||
+      prevModel !== nextModel ||
+      prevGModel !== nextGModel ||
+      prevGlmModel !== nextGlmModel ||
+      (prevKey !== nextKey && (prevEngine === "siliconflow" || nextEngine === "siliconflow")) ||
+      (prevGKey !== nextGKey && (prevEngine === "gemini" || nextEngine === "gemini")) ||
+      (prevGlmKey !== nextGlmKey && (prevEngine === "glm" || nextEngine === "glm"));
+
+    applySettings(newSettings);
+
+    if (engineChanged) {
+      const labelMap = {
+        glm: `智谱清言 (${nextGlmModel || "glm-4-flash-250414"})`,
+        gemini: `Google Gemini (${nextGModel || "2.5-flash"})`,
+        google: "Google 翻译",
+        siliconflow: `SiliconFlow (${nextModel === "Qwen/Qwen2.5-7B-Instruct" ? "Qwen2.5-7B" : "DeepSeek-V3"})`,
+        builtin: "内置 AI (Gemini Nano)"
+      };
+      const label = labelMap[nextEngine] || nextEngine;
+      showToast(`已切换至：${label}，正在重新翻译…`, 3500);
+
+      if (nextEngine === "glm" && !nextGlmKey) {
+        showToast("⚠️ 请先在扩展设置中填写 GLM API Key！", 4500);
+      } else if (nextEngine === "gemini" && !nextGKey) {
+        showToast("⚠️ 请先在扩展设置中填写 Gemini API Key！", 4500);
+      } else if (nextEngine === "siliconflow" && !nextKey) {
+        showToast("⚠️ 请先在扩展设置中填写 SiliconFlow API Key！", 4500);
+      }
+
+      if (STATE.cues.length || getVideoId()) {
+        retranslateCurrentVideo().catch((e) =>
+          console.warn("[SubLearn] retranslate after engine change", e)
+        );
+      }
+    } else if (newSettings.enabled && !STATE.cues.length && getVideoId()) {
+      loadCuesForVideo(getVideoId());
+    }
+  }
+
+  try {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === "sync") {
+        chrome.storage.sync.get(DEFAULT_SETTINGS).then((stored) => {
+          handleSettingsChange(stored);
+        }).catch(() => {});
+      }
+    });
+  } catch (_) {}
+
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.type === "SETTINGS_UPDATED" && msg.settings) {
-      applySettings(msg.settings);
-      if (msg.settings.enabled && !STATE.cues.length && getVideoId()) {
-        loadCuesForVideo(getVideoId());
-      }
+      handleSettingsChange(msg.settings);
     }
     if (msg.type === "VOCAB_UPDATED") {
       STATE.vocabWords = new Set((msg.vocab || []).map((v) => v.word.toLowerCase()));
@@ -1439,16 +2004,22 @@
 
   (async function main() {
     console.info("[SubLearn] content script boot");
-    await initSettings();
     ensurePageBridge();
     ensureUI();
-    applySettings(STATE.settings);
+    applySettings(STATE.settings || DEFAULT_SETTINGS);
     watchNavigation();
     document.addEventListener("keydown", onKeyDown, true);
 
+    try {
+      await initSettings();
+      applySettings(STATE.settings);
+    } catch (e) {
+      console.warn("[SubLearn] initSettings fail:", e);
+    }
+
     if (getVideoId()) {
       // Give player time to hydrate captions metadata
-      setTimeout(onNavigate, 1000);
+      setTimeout(onNavigate, 800);
       setTimeout(() => {
         if (!STATE.cues.length && getVideoId() && STATE.settings?.enabled) {
           console.info("[SubLearn] retry load after delay");

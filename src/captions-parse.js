@@ -272,6 +272,8 @@ var SLCaptions = (function () {
     var groups = [];
     var groupedIndices = new Set();
 
+    // 1) 优化短语匹配：从 O(n^2 ~ n^3) 优化为线性 O(n) 的 Set 查找
+    // 先找出句子中所有可能的 2 词和 3 词组合，直接用 Set 查找
     for (var len = 3; len >= 2; len--) {
       for (var i = 0; i <= n - len; i++) {
         var alreadyGrouped = false;
@@ -283,10 +285,8 @@ var SLCaptions = (function () {
         }
         if (alreadyGrouped) continue;
 
-        var slice = words.slice(i, i + len).map(function (w) {
-          return w.toLowerCase();
-        });
-        var phraseStr = slice.join(" ");
+        // 避免重复多次 lowercase 转换，words 传入时已经是 lowercase 了
+        var phraseStr = words.slice(i, i + len).join(" ");
         if (COMMON_PHRASES.has(phraseStr)) {
           var indices = [];
           for (var k2 = 0; k2 < len; k2++) {

@@ -4,6 +4,29 @@
  * Uses `var` so sequential classic scripts can share the global.
  */
 /* global self */
+/** SiliconFlow model id → display label */
+var SL_SILICONFLOW_MODELS = {
+  "deepseek-ai/DeepSeek-V3": "DeepSeek-V3",
+  "Qwen/Qwen2.5-7B-Instruct": "Qwen2.5-7B",
+};
+
+/** Gemini model id → display label */
+var SL_GEMINI_MODELS = {
+  "gemini-2.5-flash": "Gemini 2.5 Flash",
+  "gemini-2.5-pro": "Gemini 2.5 Pro",
+  "gemini-2.0-flash": "Gemini 2.0 Flash",
+  "gemini-1.5-flash": "Gemini 1.5 Flash",
+  "gemini-1.5-pro": "Gemini 1.5 Pro",
+};
+
+/** GLM (Zhipu) model id → display label */
+var SL_GLM_MODELS = {
+  "glm-4-flash-250414": "GLM-4-Flash-250414",
+  "glm-4-flash": "GLM-4-Flash",
+  "glm-4-plus": "GLM-4-Plus",
+  "glm-4-air": "GLM-4-Air",
+};
+
 var SL_DEFAULT_SETTINGS = {
   enabled: true,
   showNative: true,
@@ -16,6 +39,19 @@ var SL_DEFAULT_SETTINGS = {
   opacity: 0.92,
   position: "bottom",
   blurNative: false,
+  // Translation engine: "glm" | "gemini" | "google" | "siliconflow" | "builtin"
+  translationEngine: "glm",
+  glmApiKey: "",
+  glmModel: "glm-4-flash-250414",
+  geminiApiKey: "",
+  geminiModel: "gemini-2.5-flash",
+  siliconflowApiKey: "",
+  siliconflowModel: "deepseek-ai/DeepSeek-V3",
+  hotkeysEnabled: true,
+  articleEnabled: true,
+  articleDblClickLookup: true,
+  articleHighlightHard: false,
+  articleShowFloatBtn: true,
 };
 
 function slStemFallbacks(cleanWord) {
@@ -160,7 +196,9 @@ function slLooksLikeProperName(raw, sentenceText) {
  */
 function slIsEasyWord(cleanWord, easySet) {
   if (!easySet || !cleanWord) return false;
-  var w = slCleanWord(cleanWord);
+  // 如果已经是经过 slCleanWord 清洗过的，就没有必要重复清洗了。
+  // 我们做一个简单的判断，如果 w 包含大写或非 a-z'- 字符才清洗，否则直接使用
+  var w = (/[^a-z'-]/.test(cleanWord) || /[A-Z]/.test(cleanWord)) ? slCleanWord(cleanWord) : cleanWord;
   if (!w) return true;
   if (easySet.has(w)) return true;
 
@@ -269,6 +307,7 @@ function slAppendFmt(baseUrl, fmt) {
 // Service worker: expose on self for clarity
 if (typeof self !== "undefined" && self.ServiceWorkerGlobalScope) {
   self.SL_DEFAULT_SETTINGS = SL_DEFAULT_SETTINGS;
+  self.SL_SILICONFLOW_MODELS = SL_SILICONFLOW_MODELS;
   self.slStemFallbacks = slStemFallbacks;
   self.slNormalizeApostrophe = slNormalizeApostrophe;
   self.slCleanWord = slCleanWord;
