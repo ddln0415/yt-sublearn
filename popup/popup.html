@@ -49,6 +49,30 @@
           <span>模糊中文（悬停看清）</span>
           <input type="checkbox" id="blurNative" />
         </label>
+        <label class="row">
+          <span>启用键盘快捷键 (A/D/S/R/C)</span>
+          <input type="checkbox" id="hotkeysEnabled" />
+        </label>
+      </div>
+
+      <div class="group">
+        <div class="group-title">全网英文网页/文章阅读设置</div>
+        <label class="row">
+          <span>开启网页阅读助手</span>
+          <input type="checkbox" id="articleEnabled" />
+        </label>
+        <label class="row">
+          <span>双击 / 划词查词</span>
+          <input type="checkbox" id="articleDblClickLookup" />
+        </label>
+        <label class="row">
+          <span>自动高亮网页生词</span>
+          <input type="checkbox" id="articleHighlightHard" />
+        </label>
+        <label class="row">
+          <span>显示网页阅读悬浮球</span>
+          <input type="checkbox" id="articleShowFloatBtn" />
+        </label>
       </div>
 
       <div class="group">
@@ -69,6 +93,98 @@
         </label>
       </div>
 
+      <div class="group">
+        <div class="group-title">翻译引擎设置</div>
+        <label class="field">
+          <span>翻译引擎</span>
+          <select id="translationEngine">
+            <option value="glm">智谱清言（GLM-4-Flash-250414 免费高效）</option>
+            <option value="gemini">Google Gemini API（Gemini 2.5 Pro / Flash）</option>
+            <option value="google">Google Translate（无需 Key）</option>
+            <option value="siliconflow">SiliconFlow LLM</option>
+            <option value="builtin">内置 AI（Gemini Nano 离线）</option>
+          </select>
+        </label>
+        <div id="glmOptions" class="engine-options" hidden>
+          <label class="field">
+            <span>GLM API Key</span>
+            <input
+              type="password"
+              id="glmApiKey"
+              placeholder="填入智谱 GLM API Key"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <label class="field">
+            <span>模型</span>
+            <select id="glmModel">
+              <option value="glm-4-flash-250414">GLM-4-Flash-250414 (免费推荐)</option>
+              <option value="glm-4-flash">GLM-4-Flash</option>
+              <option value="glm-4-plus">GLM-4-Plus</option>
+              <option value="glm-4-air">GLM-4-Air</option>
+            </select>
+          </label>
+        </div>
+        <div id="geminiOptions" class="engine-options" hidden>
+          <label class="field">
+            <span>Gemini API Key</span>
+            <input
+              type="password"
+              id="geminiApiKey"
+              placeholder="AQ… 填入 Gemini API Key"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <label class="field">
+            <span>模型</span>
+            <select id="geminiModel">
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash (最快推荐)</option>
+              <option value="gemini-2.5-pro">Gemini 2.5 Pro (最高质量)</option>
+              <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+              <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+              <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+            </select>
+          </label>
+        </div>
+        <div id="siliconflowOptions" class="engine-options" hidden>
+          <label class="field">
+            <span>API Key</span>
+            <input
+              type="password"
+              id="siliconflowApiKey"
+              placeholder="sk-… 填入 SiliconFlow API Key"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <label class="field">
+            <span>模型</span>
+            <select id="siliconflowModel">
+              <option value="deepseek-ai/DeepSeek-V3">DeepSeek-V3</option>
+              <option value="Qwen/Qwen2.5-7B-Instruct">Qwen2.5-7B</option>
+            </select>
+          </label>
+        </div>
+        <div id="builtinOptions" class="engine-options" hidden>
+          <div class="builtin-box">
+            <div class="status-row">
+              <span class="status-label">内置 AI 状态:</span>
+              <span id="builtinStatusText" class="status-val">检测中...</span>
+            </div>
+            <div id="builtinProgressBox" class="progress-box" hidden>
+              <div class="progress-bar">
+                <div id="builtinProgressBar" class="progress-fill" style="width: 0%"></div>
+              </div>
+              <span id="builtinProgressText" class="progress-percent">0%</span>
+            </div>
+            <button type="button" class="btn ghost btn-sm" id="btnInitBuiltinAI" style="margin-top:6px; width:100%;">初始化 / 下载内置 AI 模型</button>
+          </div>
+        </div>
+        <p class="hint engine-hint" id="engineHint"></p>
+      </div>
+
       <p class="hint">打开任意带英文字幕的 YouTube 视频即可使用。修改会即时同步到页面。</p>
     </section>
 
@@ -76,11 +192,41 @@
       <div class="vocab-toolbar">
         <span id="vocabCount">0 词</span>
         <div>
-          <button class="btn ghost" id="exportVocab">导出</button>
+          <button class="btn ghost" id="toggleFlashcards" title="切换列表/卡片复习模式">翻卡复习</button>
+          <button class="btn ghost" id="syncVocab" title="与 Chrome 云端同步单词本">同步</button>
+          <button class="btn ghost" id="importVocab" title="导入单词本（JSON/TSV）">导入</button>
+          <button class="btn ghost" id="exportVocab" title="导出 Anki / TSV">导出</button>
           <button class="btn danger" id="clearVocab">清空</button>
         </div>
       </div>
+      <div class="vocab-filter-row">
+        <input type="text" id="vocabSearch" placeholder="🔍 搜索单词、释义或例句…" class="vocab-search-input" />
+      </div>
+      <input type="file" id="importFileInput" accept=".json,.tsv,.txt" style="display:none" />
       <div id="vocabList" class="vocab-list"></div>
+      <div id="flashcardContainer" class="flashcard-container" hidden>
+        <div class="flashcard-card" id="flashcardCard">
+          <div class="flashcard-front">
+            <div class="flashcard-word" id="fcWord">word</div>
+            <div class="flashcard-phonetic" id="fcPhonetic">/phonetic/</div>
+            <div class="flashcard-context" id="fcContext">Example sentence context...</div>
+            <div class="flashcard-hint">点击翻面看释义 ↺</div>
+          </div>
+          <div class="flashcard-back">
+            <div class="flashcard-meaning" id="fcMeaning">中文释义</div>
+            <div class="flashcard-hint">点击翻回正面 ↺</div>
+          </div>
+        </div>
+        <div class="flashcard-meta" id="flashcardMeta">
+          <span class="meta-badge" id="fcReviewCount">第 0 次复习</span>
+          <span class="meta-badge" id="fcNextTime">下次复习: 5分钟后</span>
+        </div>
+        <div class="flashcard-nav">
+          <button class="btn ghost" id="fcPrev">‹ 上一个</button>
+          <span id="fcProgress">1 / 10</span>
+          <button class="btn ghost" id="fcNext">下一个 ›</button>
+        </div>
+      </div>
       <p class="hint empty-hint" id="vocabEmpty">
         在视频字幕里点击英文单词，再点「加入生词本」。
       </p>

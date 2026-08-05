@@ -126,6 +126,91 @@ h1 {
   margin-bottom: 12px;
 }
 
+.group-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #a78bfa;
+  padding: 10px 0 2px;
+  letter-spacing: 0.02em;
+}
+
+.engine-options {
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  margin-top: 2px;
+}
+
+.engine-options[hidden] {
+  display: none;
+}
+
+.builtin-box {
+  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+.status-label {
+  color: #8b93a7;
+}
+.status-val {
+  font-weight: 600;
+  color: #a78bfa;
+}
+.progress-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.progress-bar {
+  flex: 1;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #6c8cff, #a78bfa);
+  width: 0%;
+  transition: width 0.2s ease;
+}
+.progress-percent {
+  font-size: 11px;
+  color: #a78bfa;
+  min-width: 32px;
+  text-align: right;
+}
+
+.field input[type="password"],
+.field input[type="text"] {
+  width: 100%;
+  background: #1a2030;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+.field input[type="password"]::placeholder,
+.field input[type="text"]::placeholder {
+  color: #5c6478;
+  font-family: inherit;
+}
+
+.engine-hint {
+  padding: 0 0 10px;
+  margin: 0;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -183,7 +268,125 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 8px;
+  color: #8b93a7;
+}
+
+.vocab-filter-row {
   margin-bottom: 10px;
+}
+.vocab-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #fff;
+  font-size: 12px;
+  outline: none;
+}
+.vocab-search-input:focus {
+  border-color: #6c8cff;
+  box-shadow: 0 0 0 2px rgba(108, 140, 255, 0.2);
+}
+
+.flashcard-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+.flashcard-card {
+  width: 100%;
+  height: 190px;
+  perspective: 1000px;
+  cursor: pointer;
+  position: relative;
+}
+.flashcard-front,
+.flashcard-back {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  backface-visibility: hidden;
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.flashcard-front {
+  background: linear-gradient(135deg, rgba(30, 40, 60, 0.95), rgba(20, 25, 40, 0.95));
+  color: #fff;
+}
+.flashcard-back {
+  background: linear-gradient(135deg, rgba(40, 30, 60, 0.95), rgba(25, 20, 40, 0.95));
+  color: #a6ccf5;
+  transform: rotateY(180deg);
+}
+.flashcard-card.flipped .flashcard-front {
+  transform: rotateY(-180deg);
+}
+.flashcard-card.flipped .flashcard-back {
+  transform: rotateY(0deg);
+}
+.flashcard-word {
+  font-size: 22px;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 4px;
+}
+.flashcard-phonetic {
+  font-size: 13px;
+  color: #a78bfa;
+  margin-bottom: 8px;
+}
+.flashcard-context {
+  font-size: 12px;
+  color: #c5cad8;
+  line-height: 1.4;
+  max-height: 48px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.flashcard-meaning {
+  font-size: 16px;
+  font-weight: 600;
+  color: #a6ccf5;
+  line-height: 1.4;
+}
+.flashcard-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: -2px;
+}
+.meta-badge {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  color: #a6ccf5;
+  font-weight: 500;
+}
+
+.flashcard-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 12px;
   color: #8b93a7;
 }
 .btn {
@@ -442,4 +645,9 @@ kbd {
   background: rgba(16, 185, 129, 0.15);
   color: #5cf5b8;
   border: 1px solid rgba(16, 185, 129, 0.3);
+}
+.source-tag.source-web {
+  background: rgba(99, 102, 241, 0.15);
+  color: #a5b4fc;
+  border: 1px solid rgba(99, 102, 241, 0.3);
 }
