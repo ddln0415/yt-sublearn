@@ -2,6 +2,7 @@
 const DEFAULTS = SL_DEFAULT_SETTINGS;
 
 const $ = (id) => document.getElementById(id);
+const escapeHtml = typeof slEscapeHtml === "function" ? slEscapeHtml : (s) => String(s == null ? "" : s);
 
 function send(msg) {
   return new Promise((resolve) => {
@@ -189,6 +190,15 @@ async function loadSettings() {
   if ($("articleDblClickLookup")) $("articleDblClickLookup").checked = s.articleDblClickLookup !== false;
   if ($("articleHighlightHard")) $("articleHighlightHard").checked = !!s.articleHighlightHard;
   if ($("articleShowFloatBtn")) $("articleShowFloatBtn").checked = s.articleShowFloatBtn !== false;
+  if ($("targetLang")) {
+    const tLang = s.targetLang || "en";
+    const tSelect = $("targetLang");
+    if ([...tSelect.options].some((o) => o.value === tLang)) {
+      tSelect.value = tLang;
+    } else {
+      tSelect.value = "en";
+    }
+  }
   $("fontSize").value = s.fontSize ?? 20;
   $("fontSizeVal").textContent = s.fontSize ?? 20;
   $("opacity").value = s.opacity ?? 0.92;
@@ -227,6 +237,7 @@ function collectSettings() {
     enabled: $("enabled").checked,
     showTarget: $("showTarget").checked,
     showNative: $("showNative").checked,
+    targetLang: $("targetLang") ? $("targetLang").value : "en",
     autoPause: $("autoPause").checked,
     hoverReveal: $("hoverReveal").checked,
     blurNative: $("blurNative").checked,
@@ -302,9 +313,21 @@ function formatNextReview(nextReviewTimestamp, reviewCount) {
   return `${day}天后`;
 }
 
+let isFcRandomMode = true;
+let fcShuffledList = [];
+
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 function getSortedFlashcards() {
   const query = ($("vocabSearch")?.value || "").trim().toLowerCase();
-  const list = query
+  let list = query
     ? cachedVocabList.filter(
         (v) =>
           (v.word || "").toLowerCase().includes(query) ||
@@ -312,6 +335,20 @@ function getSortedFlashcards() {
           (v.context || "").toLowerCase().includes(query)
       )
     : [...cachedVocabList];
+
+  if (currentLangFilter === "en") {
+    list = list.filter((v) => !isItemFrench(v));
+  } else if (currentLangFilter === "fr") {
+    list = list.filter((v) => isItemFrench(v));
+  }
+
+  if (isFcRandomMode) {
+    if (fcShuffledList.length === list.length && list.length > 0) {
+      return fcShuffledList;
+    }
+    fcShuffledList = shuffleArray(list);
+    return fcShuffledList;
+  }
 
   const now = Date.now();
   return list.sort((a, b) => {
@@ -327,23 +364,32 @@ function getSortedFlashcards() {
 
 let currentCardReviewed = false;
 
+let currentLangFilter = "all"; // 'all' | 'en' | 'fr'
+
+function isItemFrench(v) {
+  if (!v) return false;
+  if (v.lang === "fr") return true;
+  if (v.lang === "en") return false;
+  const word = String(v.word || "");
+  const ctx = String(v.context || "");
+  if (/[àâæçéèêëîïôœùûüÿÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ]/.test(word + " " + ctx)) return true;
+  if (/\b(le|la|les|des|du|un|une|est|dans|pour|avec|vous|nous|qui|que)\b/i.test(ctx)) return true;
+  return false;
+}
+
 function renderFlashcard() {
   const container = $("flashcardContainer");
-  const list = $("vocabList");
-  const empty = $("vocabEmpty");
-  if (!container || !list) return;
-
-  if (!isFlashcardMode) {
-    container.hidden = true;
-    list.style.display = "";
-    return;
-  }
-
-  list.style.display = "none";
-  if (empty) empty.style.display = "none";
-  container.hidden = false;
+  if (!container) return;
 
   const filtered = getSortedFlashcards();
+
+  if ($("fcRandom")) {
+    $("fcRandom").textContent = isFcRandomMode ? "🎲 换一个" : "🎲 随机抽词";
+  }
+
+  if ($("fcModeToggle")) {
+    $("fcModeToggle").textContent = isFcRandomMode ? "模式: 🎲 随机复习" : "模式: 艾宾浩斯";
+  }
 
   if (!filtered.length) {
     $("fcWord").textContent = "生词本为空";
@@ -361,63 +407,154 @@ function renderFlashcard() {
 
   currentCardReviewed = false;
   const item = filtered[fcIndex];
-  $("flashcardCard")?.classList.remove("flipped");
-  $("fcWord").textContent = item.word || "";
-  $("fcPhonetic").textContent = item.phonetic ? `/${item.phonetic}/` : "";
-  $("fcContext").textContent = item.context ? `“${item.context}”` : "（无例句）";
-  $("fcMeaning").textContent = item.meaning || "无释义";
-  if ($("fcReviewCount")) $("fcReviewCount").textContent = `第 ${item.reviewCount || 0} 次复习`;
-  if ($("fcNextTime")) $("fcNextTime").textContent = `下次复习: ${formatNextReview(item.nextReview, item.reviewCount || 0)}`;
-  $("fcProgress").textContent = `${fcIndex + 1} / ${filtered.length}`;
+  if (!item) return;
+  const isFr = isItemFrench(item);
+
+  const card = $("flashcardCard");
+  if (card) {
+    card.classList.remove("flipped");
+  }
+
+  const wordEl = $("fcWord");
+  if (wordEl) {
+    wordEl.innerHTML = `${escapeHtml(item.word || "")} <span class="lang-tag ${isFr ? 'lang-fr' : 'lang-en'}">${isFr ? '🇫🇷 法语' : '🇬🇧 英语'}</span>`;
+  }
+  if ($("fcPhonetic")) {
+    $("fcPhonetic").textContent = item.phonetic ? `/${item.phonetic}/` : "";
+  }
+  if ($("fcContext")) {
+    $("fcContext").textContent = item.context ? `“${item.context}”` : "（无例句）";
+  }
+  if ($("fcMeaning")) {
+    $("fcMeaning").textContent = item.meaning || "无释义";
+  }
+  if ($("fcReviewCount")) {
+    $("fcReviewCount").textContent = `第 ${item.reviewCount || 0} 次复习`;
+  }
+  if ($("fcNextTime")) {
+    $("fcNextTime").textContent = `下次复习: ${formatNextReview(item.nextReview, item.reviewCount || 0)}`;
+  }
+  if ($("fcProgress")) {
+    $("fcProgress").textContent = `${fcIndex + 1} / ${filtered.length}`;
+  }
+
+  if (!item.phonetic && item.word) {
+    send({ type: "LOOKUP_WORD", word: item.word }).then((lookupRes) => {
+      const cleanPhonetic = lookupRes?.entry?.phonetic || "";
+      if (cleanPhonetic && filtered[fcIndex]?.id === item.id) {
+        item.phonetic = cleanPhonetic;
+        if ($("fcPhonetic")) $("fcPhonetic").textContent = `/${cleanPhonetic}/`;
+      }
+    }).catch(() => {});
+  }
 }
 
-async function loadVocab() {
-  const res = await send({ type: "GET_VOCAB" });
-  cachedVocabList = res.vocab || [];
+let vocabLoadTimer = 0;
+async function loadVocab(immediate = false) {
+  if (!immediate) {
+    clearTimeout(vocabLoadTimer);
+    vocabLoadTimer = setTimeout(() => loadVocab(true), 40);
+    return;
+  }
+  clearTimeout(vocabLoadTimer);
+
+  let rawList = [];
+  try {
+    const local = await chrome.storage.local.get("vocab");
+    if (Array.isArray(local?.vocab)) {
+      rawList = local.vocab;
+    } else {
+      const res = await send({ type: "GET_VOCAB" });
+      rawList = res.vocab || [];
+    }
+  } catch (_) {
+    const res = await send({ type: "GET_VOCAB" });
+    rawList = res.vocab || [];
+  }
+
+  cachedVocabList = rawList || [];
+  if (isFcRandomMode) {
+    fcShuffledList = shuffleArray(cachedVocabList);
+  }
   const list = $("vocabList");
   const empty = $("vocabEmpty");
   const container = $("flashcardContainer");
 
   const query = ($("vocabSearch")?.value || "").trim().toLowerCase();
-  const vocab = query
-    ? cachedVocabList.filter(
-        (v) =>
-          (v.word || "").toLowerCase().includes(query) ||
-          (v.meaning || "").toLowerCase().includes(query) ||
-          (v.context || "").toLowerCase().includes(query)
-      )
-    : [...cachedVocabList].sort((a, b) => (a.nextReview || 0) - (b.nextReview || 0));
+  let vocab = cachedVocabList;
 
-  $("vocabCount").textContent = `${cachedVocabList.length} 词${query ? ` (筛选出 ${vocab.length})` : ""}`;
+  if (currentLangFilter === "en") {
+    vocab = vocab.filter((v) => !isItemFrench(v));
+  } else if (currentLangFilter === "fr") {
+    vocab = vocab.filter((v) => isItemFrench(v));
+  }
 
-  if (isFlashcardMode) {
+  if (query) {
+    vocab = vocab.filter(
+      (v) =>
+        (v.word || "").toLowerCase().includes(query) ||
+        (v.meaning || "").toLowerCase().includes(query) ||
+        (v.context || "").toLowerCase().includes(query)
+    );
+  } else {
+    vocab = [...vocab].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  const filterLabel = currentLangFilter === "en" ? " (英语)" : currentLangFilter === "fr" ? " (法语)" : "";
+  if ($("vocabCount")) {
+    $("vocabCount").textContent = `${cachedVocabList.length} 词${filterLabel}${query ? ` (筛选出 ${vocab.length})` : ""}`;
+  }
+
+  if (!cachedVocabList.length) {
+    if (list) list.innerHTML = "";
+    if (empty) empty.style.display = "block";
+    if (container) container.style.display = "none";
+    return;
+  }
+
+  if (empty) empty.style.display = "none";
+  if (container) container.style.display = "flex";
+  if (list) list.style.display = "flex";
+
+  if (!vocab.length) {
+    if (list) list.innerHTML = `<div style="text-align:center; color:#8b93a7; padding:16px 8px; font-size:12px;">无匹配生词</div>`;
     renderFlashcard();
     return;
   }
-
-  if (container) container.hidden = true;
-  if (list) list.style.display = "";
-
-  if (!vocab.length) {
-    list.innerHTML = "";
-    empty.style.display = "block";
-    return;
-  }
   empty.style.display = "none";
+
   list.innerHTML = vocab
-    .map(
-      (v) => `
+    .map((v) => {
+      const isFr = isItemFrench(v);
+      const phoneticText = v.phonetic ? `/${escapeHtml(v.phonetic.replace(/^\/+|\/+$/g, ""))}/` : "";
+      const longmanText = v.longman || "展开以查询朗文词典…";
+      const sourceHtml = v.videoId
+        ? `<span class="source-tag source-yt">视频</span> <a href="${escapeHtml(vocabWatchUrl(v) || `https://www.youtube.com/watch?v=${v.videoId}`)}" target="_blank" class="vocab-link" title="跳回原句并循环">${escapeHtml(v.videoTitle || "视频链接")}</a>`
+        : v.url
+          ? `<span class="source-tag source-web">文章</span> <a href="${escapeHtml(v.url)}" target="_blank" class="vocab-link" title="打开原文章链接">${escapeHtml(v.pageTitle || v.url)}</a>`
+          : `<span class="source-tag source-book">书籍</span> <span><strong>${escapeHtml(v.videoTitle || "书籍阅读")}</strong>${v.chapterTitle ? ` · ${escapeHtml(v.chapterTitle)}` : ""}</span>`;
+
+      const jumpBtnHtml = v.videoId && typeof v.start === "number"
+        ? `<a class="vocab-jump-btn" href="${escapeHtml(vocabWatchUrl(v))}" target="_blank" title="跳回原句并开启句循环">▶ 回跳原句 ${escapeHtml(formatCueTime(v))}</a>`
+        : v.videoId
+          ? `<a class="vocab-jump-btn vocab-jump-muted" href="https://www.youtube.com/watch?v=${escapeHtml(v.videoId)}" target="_blank" title="打开视频">▶ 打开视频</a>`
+          : v.url
+            ? `<a class="vocab-jump-btn" href="${escapeHtml(v.url)}" target="_blank" title="打开原文章">🔗 打开原文章</a>`
+            : "";
+
+      return `
     <div class="vocab-item ${v.videoId ? 'vocab-item-yt' : 'vocab-item-book'}" data-id="${v.id}">
       <div class="vocab-del" title="删除" data-id="${v.id}">&times;</div>
       <div class="vocab-header">
         <div class="vocab-word-row">
           <span class="vocab-word">${escapeHtml(v.word)}</span>
-          <span class="vocab-phonetic">${v.phonetic ? `/${escapeHtml(v.phonetic)}/` : ""}</span>
-          <button class="vocab-audio-btn" data-word="${escapeHtml(v.word)}" title="发音">
+          <span class="vocab-phonetic">${phoneticText}</span>
+          <span class="lang-tag ${isFr ? 'lang-fr' : 'lang-en'}">${isFr ? '🇫🇷 法语' : '🇬🇧 英语'}</span>
+          <button class="vocab-audio-btn" data-word="${escapeHtml(v.word)}" data-id="${v.id}" title="发音">
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
           </button>
         </div>
-        <div class="vocab-meaning">${escapeHtml(v.meaning || "")}</div>
+        <div class="vocab-meaning">${escapeHtml(v.meaning || "正在获取释义...")}</div>
       </div>
       <div class="vocab-detail" style="display: none;">
         ${
@@ -425,69 +562,86 @@ async function loadVocab() {
             ? `<div class="vocab-ctx"><strong>上下文：</strong>“${escapeHtml(v.context)}”</div>`
             : ""
         }
-        <div class="vocab-longman">
+        <div class="vocab-longman" data-id="${v.id}">
           <strong>朗文释义：</strong>
-          <span class="longman-text">${escapeHtml(v.longman || "展开以查询朗文词典…")}</span>
+          <span class="longman-text">${escapeHtml(longmanText)}</span>
         </div>
         <div class="vocab-source">
           <strong>来源：</strong>
-          ${
-            v.videoId
-              ? `<span class="source-tag source-yt">视频</span> <a href="${escapeHtml(vocabWatchUrl(v) || `https://www.youtube.com/watch?v=${v.videoId}`)}" target="_blank" class="vocab-link" title="跳回原句并循环">${escapeHtml(v.videoTitle || "视频链接")}</a>`
-              : v.url
-                ? `<span class="source-tag source-web">文章</span> <a href="${escapeHtml(v.url)}" target="_blank" class="vocab-link" title="打开原文章链接">${escapeHtml(v.pageTitle || v.url)}</a>`
-                : `<span class="source-tag source-book">书籍</span> <span><strong>${escapeHtml(v.videoTitle || "未知书籍")}</strong>${v.chapterTitle ? ` · ${escapeHtml(v.chapterTitle)}` : ""}</span>`
-          }
+          ${sourceHtml}
         </div>
-        ${
-          v.videoId && typeof v.start === "number"
-            ? `<a class="vocab-jump-btn" href="${escapeHtml(vocabWatchUrl(v))}" target="_blank" title="跳回原句并开启句循环">▶ 回跳原句 ${escapeHtml(formatCueTime(v))}</a>`
-            : v.videoId
-              ? `<a class="vocab-jump-btn vocab-jump-muted" href="https://www.youtube.com/watch?v=${escapeHtml(v.videoId)}" target="_blank" title="旧词条无时间戳，仅打开视频">▶ 打开视频（无时间戳）</a>`
-              : v.url
-                ? `<a class="vocab-jump-btn" href="${escapeHtml(v.url)}" target="_blank" title="打开原文章">🔗 打开原文章</a>`
-                : ""
-        }
+        ${jumpBtnHtml}
       </div>
-    </div>`
-    )
+    </div>`;
+    })
     .join("");
 
-  list.querySelectorAll(".vocab-item").forEach((item) => {
+  if (isFlashcardMode) {
+    renderFlashcard();
+  }
+}
+
+// Single Delegated Listener on vocabList for Maximum UI Performance
+let vocabDelegationAttached = false;
+function setupVocabListDelegation() {
+  if (vocabDelegationAttached) return;
+  const list = $("vocabList");
+  if (!list) return;
+  vocabDelegationAttached = true;
+
+  list.addEventListener("click", async (e) => {
+    const item = e.target.closest(".vocab-item");
+    if (!item) return;
     const itemId = item.dataset.id;
-    const vocabObj = vocab.find((v) => v.id === itemId);
+    const vocabObj = cachedVocabList.find((v) => v.id === itemId);
 
-    item.addEventListener("click", async (e) => {
-      if (
-        e.target.closest(".vocab-del") ||
-        e.target.closest(".vocab-audio-btn") ||
-        e.target.closest("a") ||
-        e.target.closest(".vocab-jump-btn")
-      ) {
-        return;
+    // 1. Delete button click
+    const delBtn = e.target.closest(".vocab-del");
+    if (delBtn) {
+      e.stopPropagation();
+      await send({ type: "REMOVE_VOCAB", id: itemId });
+      cachedVocabList = cachedVocabList.filter((v) => v.id !== itemId);
+      loadVocab(true);
+      return;
+    }
+
+    // 2. Audio button click
+    const audioBtn = e.target.closest(".vocab-audio-btn");
+    if (audioBtn) {
+      e.stopPropagation();
+      const word = audioBtn.dataset.word;
+      if (word) {
+        const isFr = isItemFrench(vocabObj);
+        const itemCtx = (vocabObj?.context || "") + " " + (vocabObj?.meaning || "");
+        if (typeof slPlayWordAudio === "function") {
+          slPlayWordAudio(word, {
+            targetLang: isFr ? "fr" : "en",
+            isFrench: isFr,
+            context: itemCtx,
+          });
+        } else {
+          const audioUrl = isFr
+            ? `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=fr&q=${encodeURIComponent(word)}`
+            : `https://dict.youdao.com/dictvoice?type=2&audio=${encodeURIComponent(word)}`;
+          const audio = new Audio(audioUrl);
+          audio.play().catch(() => {});
+        }
       }
+      return;
+    }
 
-      const detail = item.querySelector(".vocab-detail");
-      const isExpanded = item.classList.toggle("expanded");
-      detail.style.display = isExpanded ? "flex" : "none";
+    // 3. Ignore link or jump clicks
+    if (e.target.closest("a") || e.target.closest(".vocab-jump-btn")) {
+      return;
+    }
 
-      if (isExpanded && vocabObj && !vocabObj.phonetic) {
-        const phoneticSpan = item.querySelector(".vocab-phonetic");
-        phoneticSpan.textContent = "/…/";
-        const lookupRes = await send({ type: "LOOKUP_WORD", word: vocabObj.word });
-        const cleanPhonetic = lookupRes?.entry?.phonetic || "";
-        vocabObj.phonetic = cleanPhonetic;
-        phoneticSpan.textContent = cleanPhonetic ? `/${cleanPhonetic}/` : "";
-        await send({
-          type: "UPDATE_VOCAB_PHONETIC",
-          id: itemId,
-          phonetic: cleanPhonetic,
-        });
-      }
-
-      if (isExpanded && vocabObj && !vocabObj.longman) {
-        const longmanSpan = item.querySelector(".longman-text");
-        longmanSpan.textContent = "正在从朗文词典查询…";
+    // 4. Longman click to query/refresh
+    const longmanEl = e.target.closest(".vocab-longman");
+    if (longmanEl && vocabObj) {
+      e.stopPropagation();
+      const longmanSpan = longmanEl.querySelector(".longman-text");
+      if (longmanSpan) longmanSpan.textContent = "正在查询朗文词典…";
+      try {
         const longmanRes = await send({
           type: "GET_LONGMAN_DEF",
           word: vocabObj.word,
@@ -496,37 +650,67 @@ async function loadVocab() {
         });
         const cleanLongman = longmanRes?.definition || "未找到朗文释义";
         vocabObj.longman = cleanLongman;
-        longmanSpan.textContent = cleanLongman;
+        if (longmanSpan) longmanSpan.textContent = cleanLongman;
         await send({
           type: "UPDATE_VOCAB_LONGMAN",
           id: itemId,
           longman: cleanLongman,
         });
+      } catch (_) {
+        if (longmanSpan) longmanSpan.textContent = "查询失败，点击重试";
       }
-    });
+      return;
+    }
 
-    const audioBtn = item.querySelector(".vocab-audio-btn");
-    audioBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const word = audioBtn.dataset.word;
-      if (word) {
-        const audio = new Audio(
-          `https://dict.youdao.com/dictvoice?type=2&audio=${encodeURIComponent(word)}`
-        );
-        audio.play().catch((err) => console.error("Audio play failed:", err));
+    // 5. Expand / collapse item detail
+    const detail = item.querySelector(".vocab-detail");
+    if (!detail) return;
+    const isExpanded = item.classList.toggle("expanded");
+    detail.style.display = isExpanded ? "flex" : "none";
+
+    if (isExpanded && vocabObj) {
+      if (!vocabObj.phonetic) {
+        const phoneticSpan = item.querySelector(".vocab-phonetic");
+        if (phoneticSpan) phoneticSpan.textContent = "/…/";
+        send({ type: "LOOKUP_WORD", word: vocabObj.word }).then(async (lookupRes) => {
+          const cleanPhonetic = lookupRes?.entry?.phonetic || "";
+          if (cleanPhonetic) {
+            vocabObj.phonetic = cleanPhonetic;
+            if (phoneticSpan) phoneticSpan.textContent = `/${cleanPhonetic}/`;
+            await send({
+              type: "UPDATE_VOCAB_PHONETIC",
+              id: itemId,
+              phonetic: cleanPhonetic,
+            });
+          }
+        }).catch(() => {});
       }
-    });
 
-    const delBtn = item.querySelector(".vocab-del");
-    delBtn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      await send({ type: "REMOVE_VOCAB", id: itemId });
-      loadVocab();
-    });
+      if (!vocabObj.longman || vocabObj.longman === "未找到朗文释义" || vocabObj.longman === "展开以查询朗文词典…") {
+        const longmanSpan = item.querySelector(".longman-text");
+        if (longmanSpan) longmanSpan.textContent = "正在从朗文词典查询…";
+        send({
+          type: "GET_LONGMAN_DEF",
+          word: vocabObj.word,
+          context: vocabObj.context,
+          meaning: vocabObj.meaning,
+        }).then(async (longmanRes) => {
+          const cleanLongman = longmanRes?.definition || "未找到朗文释义";
+          vocabObj.longman = cleanLongman;
+          if (longmanSpan) longmanSpan.textContent = cleanLongman;
+          await send({
+            type: "UPDATE_VOCAB_LONGMAN",
+            id: itemId,
+            longman: cleanLongman,
+          });
+        }).catch(() => {
+          if (longmanSpan) longmanSpan.textContent = "朗文词典查询失败，点击重试";
+        });
+      }
+    }
   });
 }
-
-const escapeHtml = slEscapeHtml;
+setupVocabListDelegation();
 
 // Tabs
 document.querySelectorAll(".tab").forEach((tab) => {
@@ -539,6 +723,21 @@ document.querySelectorAll(".tab").forEach((tab) => {
   });
 });
 
+// Vocab Language Filter Listeners
+$("vocabLangFilters")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const lang = btn.dataset.lang || "all";
+  currentLangFilter = lang;
+  $("vocabLangFilters").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === btn));
+  if (isFlashcardMode) {
+    fcIndex = 0;
+    renderFlashcard();
+  } else {
+    loadVocab();
+  }
+});
+
 // Vocab Search & Flashcard Listeners
 $("vocabSearch")?.addEventListener("input", () => {
   if (isFlashcardMode) {
@@ -549,15 +748,12 @@ $("vocabSearch")?.addEventListener("input", () => {
   }
 });
 
-$("toggleFlashcards")?.addEventListener("click", () => {
-  isFlashcardMode = !isFlashcardMode;
-  fcIndex = 0;
-  const btn = $("toggleFlashcards");
-  if (btn) btn.textContent = isFlashcardMode ? "列表模式" : "翻卡复习";
-  loadVocab();
-});
 
-$("flashcardCard")?.addEventListener("click", async () => {
+
+$("flashcardCard")?.addEventListener("click", async (e) => {
+  if (e?.target?.closest("#fcAudioBtn") || e?.target?.closest(".fc-audio-btn")) {
+    return;
+  }
   const card = $("flashcardCard");
   if (!card) return;
   const isFlippingToBack = !card.classList.contains("flipped");
@@ -588,25 +784,80 @@ $("flashcardCard")?.addEventListener("click", async () => {
 
 $("fcPrev")?.addEventListener("click", (e) => {
   e.stopPropagation();
-  fcIndex--;
+  const filtered = getSortedFlashcards();
+  if (!filtered.length) return;
+  fcIndex = (fcIndex - 1 + filtered.length) % filtered.length;
   renderFlashcard();
 });
 
 $("fcNext")?.addEventListener("click", (e) => {
   e.stopPropagation();
-  fcIndex++;
+  const filtered = getSortedFlashcards();
+  if (!filtered.length) return;
+  fcIndex = (fcIndex + 1) % filtered.length;
   renderFlashcard();
+});
+
+$("fcRandom")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const btn = $("fcRandom");
+  btn?.classList.add("rotating");
+  setTimeout(() => btn?.classList.remove("rotating"), 350);
+
+  const filtered = getSortedFlashcards();
+  if (!filtered || filtered.length <= 1) {
+    fcIndex = 0;
+  } else {
+    let nextIdx = Math.floor(Math.random() * (filtered.length - 1));
+    if (nextIdx >= fcIndex) nextIdx++;
+    fcIndex = nextIdx;
+  }
+  renderFlashcard();
+});
+
+$("fcModeToggle")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  isFcRandomMode = !isFcRandomMode;
+  fcShuffledList = [];
+  const filtered = getSortedFlashcards();
+  if (isFcRandomMode && filtered.length > 1) {
+    fcIndex = Math.floor(Math.random() * filtered.length);
+  } else {
+    fcIndex = 0;
+  }
+  renderFlashcard();
+});
+
+$("fcAudioBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const filtered = getSortedFlashcards();
+  const item = filtered[fcIndex];
+  if (!item || !item.word) return;
+  const isFr = isItemFrench(item);
+  const itemCtx = (item.context || "") + " " + (item.meaning || "");
+  if (typeof slPlayWordAudio === "function") {
+    slPlayWordAudio(item.word, {
+      targetLang: isFr ? "fr" : "en",
+      isFrench: isFr,
+      context: itemCtx,
+    });
+  }
 });
 
 // Settings listeners
 [
   "enabled",
+  "targetLang",
   "showTarget",
   "showNative",
   "autoPause",
   "hoverReveal",
   "blurNative",
   "hotkeysEnabled",
+  "articleEnabled",
+  "articleDblClickLookup",
+  "articleHighlightHard",
+  "articleShowFloatBtn",
   "position",
   "translationEngine",
   "glmModel",
@@ -764,6 +1015,9 @@ if (btnInit) {
 }
 
 chrome.runtime.onMessage.addListener((msg) => {
+  if (msg.type === "VOCAB_UPDATED") {
+    loadVocab();
+  }
   if (msg.type === "BUILTIN_AI_PROGRESS") {
     const progressBox = $("builtinProgressBox");
     const progressBar = $("builtinProgressBar");
@@ -780,6 +1034,14 @@ chrome.runtime.onMessage.addListener((msg) => {
     }
   }
 });
+
+if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.vocab) {
+      loadVocab();
+    }
+  });
+}
 
 loadSettings();
 loadVocab();

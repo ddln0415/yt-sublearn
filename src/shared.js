@@ -54,30 +54,184 @@ var SL_DEFAULT_SETTINGS = {
   articleShowFloatBtn: true,
 };
 
+var SL_IRREGULAR_LEMMAS = {
+  went: "go", gone: "go",
+  was: "be", were: "be", been: "be", am: "be", is: "be", are: "be",
+  saw: "see", seen: "see",
+  came: "come",
+  did: "do", done: "do",
+  had: "have", has: "have",
+  said: "say",
+  made: "make",
+  took: "take", taken: "take",
+  gave: "give", given: "give",
+  found: "find",
+  thought: "think",
+  told: "tell",
+  became: "become",
+  left: "leave",
+  felt: "feel",
+  brought: "bring",
+  bought: "buy",
+  began: "begin", begun: "begin",
+  kept: "keep",
+  held: "hold",
+  wrote: "write", written: "write",
+  stood: "stand",
+  heard: "hear",
+  met: "meet",
+  ran: "run",
+  paid: "pay",
+  sat: "sit",
+  spoke: "speak", spoken: "speak",
+  lay: "lie", lain: "lie",
+  led: "lead",
+  grew: "grow", grown: "grow",
+  lost: "lose",
+  fell: "fall", fallen: "fall",
+  sent: "send",
+  built: "build",
+  understood: "understand",
+  drew: "draw", drawn: "draw",
+  broke: "break", broken: "break",
+  spent: "spend",
+  rose: "rise", risen: "rise",
+  drove: "drive", driven: "drive",
+  wore: "wear", worn: "wear",
+  chose: "choose", chosen: "choose",
+  caught: "catch",
+  taught: "teach",
+  ate: "eat", eaten: "eat",
+  drank: "drink", drunk: "drink",
+  sang: "sing", sung: "sing",
+  sank: "sink", sunk: "sink",
+  swam: "swim", swum: "swim",
+  flew: "fly", flown: "fly",
+  slept: "sleep",
+  swept: "sweep",
+  wept: "weep",
+  crept: "creep",
+  shook: "shake", shaken: "shake",
+  froze: "freeze", frozen: "freeze",
+  hid: "hide", hidden: "hide",
+  bit: "bite", bitten: "bite",
+  forgot: "forget", forgotten: "forget",
+  got: "get", gotten: "get",
+  struck: "strike", stricken: "strike",
+  swore: "swear", sworn: "swear",
+  tore: "tear", torn: "tear",
+  bore: "bear", born: "bear", borne: "bear",
+  sold: "sell",
+  fed: "feed",
+  bled: "bleed",
+  fled: "flee",
+  sped: "speed",
+  wound: "wind",
+  bound: "bind",
+  ground: "grind",
+  hung: "hang",
+  swung: "swing",
+  strung: "string",
+  stung: "sting",
+  clung: "cling",
+  flung: "fling",
+  slung: "sling",
+  wrung: "wring",
+  dug: "dig",
+  stuck: "stick",
+  children: "child",
+  men: "man",
+  women: "woman",
+  feet: "foot",
+  teeth: "tooth",
+  geese: "goose",
+  mice: "mouse",
+  oxen: "ox",
+  people: "person"
+};
+
 function slStemFallbacks(cleanWord) {
   if (!cleanWord || cleanWord.length < 3) return [];
+  var w = cleanWord.toLowerCase();
   var out = [];
-  if (cleanWord.endsWith("ies") && cleanWord.length > 4) {
-    out.push(cleanWord.slice(0, -3) + "y");
+  var seen = {};
+  function add(s) {
+    if (s && s.length >= 2 && s !== w && !seen[s]) {
+      seen[s] = true;
+      out.push(s);
+    }
   }
-  if (cleanWord.endsWith("es") && cleanWord.length > 3) {
-    out.push(cleanWord.slice(0, -2));
+
+  // 1. Irregular mapping
+  if (SL_IRREGULAR_LEMMAS[w]) {
+    add(SL_IRREGULAR_LEMMAS[w]);
   }
-  if (
-    cleanWord.endsWith("s") &&
-    !cleanWord.endsWith("ss") &&
-    cleanWord.length > 2
-  ) {
-    out.push(cleanWord.slice(0, -1));
+
+  // 2. Doubled consonant endings (e.g. rapped -> rap, running -> run, stopped -> stop)
+  var dblMatch = w.match(/^([a-z]+?)([bdfgklmnprstvz])\2(ed|ing|er|est)$/);
+  if (dblMatch) {
+    add(dblMatch[1] + dblMatch[2]);
   }
-  if (cleanWord.endsWith("ed") && cleanWord.length > 3) {
-    out.push(cleanWord.slice(0, -2));
-    out.push(cleanWord.slice(0, -1));
+
+  // 3. -ied / -ies / -ier / -iest -> -y
+  if (w.endsWith("ied") && w.length > 4) {
+    add(w.slice(0, -3) + "y");
   }
-  if (cleanWord.endsWith("ing") && cleanWord.length > 4) {
-    out.push(cleanWord.slice(0, -3));
-    out.push(cleanWord.slice(0, -3) + "e");
+  if (w.endsWith("ies") && w.length > 4) {
+    add(w.slice(0, -3) + "y");
   }
+  if (w.endsWith("iest") && w.length > 5) {
+    add(w.slice(0, -4) + "y");
+  }
+  if (w.endsWith("ier") && w.length > 4) {
+    add(w.slice(0, -3) + "y");
+  }
+
+  // 4. -ying -> -ie (e.g. lying -> lie, tying -> tie, dying -> die)
+  if (w.endsWith("ying") && w.length > 4) {
+    add(w.slice(0, -4) + "ie");
+  }
+
+  // 5. -ves -> -f, -fe (e.g. wolves -> wolf, knives -> knife, leaves -> leaf / leave)
+  if (w.endsWith("ves") && w.length > 4) {
+    add(w.slice(0, -3) + "f");
+    add(w.slice(0, -3) + "fe");
+    add(w.slice(0, -1));
+  }
+
+  // 6. -ed
+  if (w.endsWith("ed") && w.length > 3) {
+    add(w.slice(0, -2));
+    add(w.slice(0, -1));
+  }
+
+  // 7. -ing
+  if (w.endsWith("ing") && w.length > 4) {
+    add(w.slice(0, -3));
+    add(w.slice(0, -3) + "e");
+  }
+
+  // 8. -es
+  if (w.endsWith("es") && w.length > 3) {
+    add(w.slice(0, -2));
+    add(w.slice(0, -1));
+  }
+
+  // 9. -s (not -ss)
+  if (w.endsWith("s") && !w.endsWith("ss") && w.length > 2) {
+    add(w.slice(0, -1));
+  }
+
+  // 10. -est / -er
+  if (w.endsWith("est") && w.length > 4) {
+    add(w.slice(0, -3));
+    add(w.slice(0, -2));
+  }
+  if (w.endsWith("er") && w.length > 3) {
+    add(w.slice(0, -2));
+    add(w.slice(0, -1));
+  }
+
   return out;
 }
 
@@ -93,7 +247,7 @@ function slNormalizeApostrophe(s) {
 function slCleanWord(word) {
   return slNormalizeApostrophe(word || "")
     .toLowerCase()
-    .replace(/[^a-z'-]/g, "")
+    .replace(/[^a-z\u00C0-\u024F\u1E00-\u1EFF'-]/g, "")
     .replace(/^'+|'+$/g, "");
 }
 
@@ -191,18 +345,31 @@ function slLooksLikeProperName(raw, sentenceText) {
 }
 
 /**
- * Is this token "easy" relative to EASY_WORDS (7000 list)?
- * Handles stems and valid contractions (they're → they + are pattern).
+ * Is this token "easy" relative to EASY_WORDS (or EASY_WORDS_FR)?
+ * Handles stems, plural forms, and valid contractions.
  */
-function slIsEasyWord(cleanWord, easySet) {
+function slIsEasyWord(cleanWord, easySet, isFrench) {
   if (!easySet || !cleanWord) return false;
-  // 如果已经是经过 slCleanWord 清洗过的，就没有必要重复清洗了。
-  // 我们做一个简单的判断，如果 w 包含大写或非 a-z'- 字符才清洗，否则直接使用
-  var w = (/[^a-z'-]/.test(cleanWord) || /[A-Z]/.test(cleanWord)) ? slCleanWord(cleanWord) : cleanWord;
+  var w = (/[^a-z\u00C0-\u024F\u1E00-\u1EFF'-]/.test(cleanWord) || /[A-Z]/.test(cleanWord)) ? slCleanWord(cleanWord) : cleanWord;
   if (!w) return true;
   if (easySet.has(w)) return true;
 
-  // Stems: running → run
+  if (isFrench) {
+    if (w.endsWith("s") && easySet.has(w.slice(0, -1))) return true;
+    if (w.endsWith("es") && easySet.has(w.slice(0, -2))) return true;
+    if (w.endsWith("e") && easySet.has(w.slice(0, -1))) return true;
+    if (w.endsWith("x") && easySet.has(w.slice(0, -1))) return true;
+    // Unaccented normalized form
+    if (typeof w.normalize === "function") {
+      var unaccented = w.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      if (easySet.has(unaccented)) return true;
+      if (unaccented.endsWith("s") && easySet.has(unaccented.slice(0, -1))) return true;
+      if (unaccented.endsWith("e") && easySet.has(unaccented.slice(0, -1))) return true;
+    }
+    return false;
+  }
+
+  // English Stems: running → run
   var stems = slStemFallbacks(w);
   for (var i = 0; i < stems.length; i++) {
     if (easySet.has(stems[i])) return true;
@@ -213,12 +380,10 @@ function slIsEasyWord(cleanWord, easySet) {
     if (!slIsValidContraction(w)) return false; // garbled → not "easy", handled separately
     if (SL_IRREGULAR_CONTRACTIONS[w]) return true;
     if (/^[a-z]+n't$/.test(w)) {
-      var baseNeg = w.slice(0, -3); // doesn't → doe? wait doesn't → does, doesn't ends with n't
-      // "doesn't".slice(0,-3) = "does" — good; "don't".slice(0,-3) = "do"
+      var baseNeg = w.slice(0, -3);
       if (easySet.has(baseNeg) || easySet.has(baseNeg + "e") || easySet.has(baseNeg + "es")) {
         return true;
       }
-      // also check without trailing e issues: can't → can
       if (w === "can't" && easySet.has("can")) return true;
       return easySet.has(baseNeg);
     }
@@ -232,8 +397,13 @@ function slIsEasyWord(cleanWord, easySet) {
  * Should this token get the hard-word underline?
  * rawWord: original caption casing; cleanWord optional pre-cleaned form.
  */
-function slIsHardWord(rawWord, easySet, sentenceText) {
-  if (typeof easySet === "undefined" || !easySet) return false;
+function slIsHardWord(rawWord, easySet, sentenceText, isFrench) {
+  var isFr = typeof isFrench === "boolean" ? isFrench : (typeof slDetectIsFrench === "function" && slDetectIsFrench(rawWord, sentenceText));
+  var actualEasySet = easySet;
+  if (isFr && typeof EASY_WORDS_FR !== "undefined" && EASY_WORDS_FR) {
+    actualEasySet = EASY_WORDS_FR;
+  }
+  if (typeof actualEasySet === "undefined" || !actualEasySet) return false;
   var raw = String(rawWord || "");
   var clean = slCleanWord(raw);
   if (!clean || clean.length < 2) return false;
@@ -244,8 +414,8 @@ function slIsHardWord(rawWord, easySet, sentenceText) {
   // Garbled apostrophe tokens (ASR: i'ii, they'r) — not real vocab
   if (clean.indexOf("'") !== -1 && !slIsValidContraction(clean)) return false;
 
-  // Valid contractions of easy bases — not hard
-  if (slIsEasyWord(clean, easySet)) return false;
+  // Valid contractions / easy forms — not hard
+  if (slIsEasyWord(clean, actualEasySet, isFr)) return false;
 
   return true;
 }
@@ -304,6 +474,128 @@ function slAppendFmt(baseUrl, fmt) {
   return baseUrl + (baseUrl.indexOf("?") !== -1 ? "&" : "?") + "fmt=" + fmt;
 }
 
+/**
+ * Check if the given text/context/document is French.
+ */
+function slDetectIsFrench(text, context, settingLang) {
+  var langStr = String(settingLang || "").toLowerCase();
+  if (langStr === "fr" || langStr.startsWith("fr")) return true;
+  if (langStr === "en" || langStr.startsWith("en")) {
+    var wStr = String(text || "");
+    return /[àâæçéèêëîïôœùûüÿÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ]/.test(wStr);
+  }
+
+  var combined = String(text || "") + " " + String(context || "");
+  if (/[àâæçéèêëîïôœùûüÿÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ]/.test(combined)) return true;
+
+  // Never inspect DOM if running in extension popup / background / chrome extension URLs
+  if (typeof location !== "undefined" && location && location.protocol === "chrome-extension:") {
+    return false;
+  }
+
+  if (typeof document !== "undefined" && document) {
+    var docLang = (document.documentElement?.lang || document.body?.lang || "").toLowerCase();
+    if (docLang.startsWith("fr")) return true;
+
+    var metaLang = document.querySelector('meta[http-equiv="content-language"], meta[name="language"], meta[name="dc.language"], meta[property="og:locale"]');
+    if (metaLang && (metaLang.content || "").toLowerCase().includes("fr")) return true;
+
+    if (typeof location !== "undefined" && location && location.href) {
+      var href = location.href.toLowerCase();
+      if (/\.(fr|qc\.ca)(\/|$)|[\/_](fr|fra|fre|french)[\/_\.\?#\-]/i.test(href)) return true;
+    }
+
+    if (document.title && (/[àâæçéèêëîïôœùûüÿÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ]/i.test(document.title) || /\b(ville|service|inscription)\b/i.test(document.title))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function slFallbackAudio(clean, isFrench) {
+  if (isFrench) {
+    var gtxUrl = "https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=fr&q=" + encodeURIComponent(clean);
+    var audio = new Audio(gtxUrl);
+    audio.play().catch(function () {
+      var fallbackUrl = "https://translate.google.com/translate_tts?ie=UTF-8&tl=fr&client=tw-ob&q=" + encodeURIComponent(clean);
+      var fbAudio = new Audio(fallbackUrl);
+      fbAudio.play().catch(function () {
+        if (typeof window !== "undefined" && "speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+          var utter = new SpeechSynthesisUtterance(clean);
+          utter.lang = "fr-FR";
+          try {
+            var voices = window.speechSynthesis.getVoices();
+            var frVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().startsWith("fr"); });
+            if (frVoice) utter.voice = frVoice;
+          } catch (_) {}
+          window.speechSynthesis.speak(utter);
+        }
+      });
+    });
+  } else {
+    var youdaoUrl = "https://dict.youdao.com/dictvoice?type=2&audio=" + encodeURIComponent(clean);
+    var audio = new Audio(youdaoUrl);
+    audio.play().catch(function () {
+      var gUrl = "https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=en&q=" + encodeURIComponent(clean);
+      var gAudio = new Audio(gUrl);
+      gAudio.play().catch(function () {
+        if (typeof window !== "undefined" && "speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+          var utter = new SpeechSynthesisUtterance(clean);
+          utter.lang = "en-US";
+          window.speechSynthesis.speak(utter);
+        }
+      });
+    });
+  }
+}
+
+/**
+ * Play audio for a word or text chunk.
+ * Priority: background fetch (bypasses CSP) → direct Audio URL → SpeechSynthesis.
+ */
+function slPlayWordAudio(word, options) {
+  if (!word) return;
+  options = options || {};
+  var clean = String(word).trim();
+  if (!clean) return;
+
+  var isFrench = typeof options.isFrench === "boolean"
+    ? options.isFrench
+    : slDetectIsFrench(clean, options.context, options.targetLang);
+
+  // Route through background service worker first (fetches Google TTS as blob, no CSP issues)
+  if (typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.sendMessage === "function") {
+    try {
+      chrome.runtime.sendMessage({
+        type: "PLAY_AUDIO",
+        text: clean,
+        lang: isFrench ? "fr" : "en",
+      }, function (res) {
+        if (chrome.runtime.lastError) {
+          slFallbackAudio(clean, isFrench);
+          return;
+        }
+        if (res && res.ok && res.audioDataUrl) {
+          // Play the data URL returned by background
+          var audio = new Audio(res.audioDataUrl);
+          audio.play().catch(function () {
+            slFallbackAudio(clean, isFrench);
+          });
+        } else if (res && res.ok && res.usedTts) {
+          // Background already played via chrome.tts — nothing to do
+        } else {
+          slFallbackAudio(clean, isFrench);
+        }
+      });
+      return;
+    } catch (_) {}
+  }
+
+  slFallbackAudio(clean, isFrench);
+}
+
 // Service worker: expose on self for clarity
 if (typeof self !== "undefined" && self.ServiceWorkerGlobalScope) {
   self.SL_DEFAULT_SETTINGS = SL_DEFAULT_SETTINGS;
@@ -318,4 +610,7 @@ if (typeof self !== "undefined" && self.ServiceWorkerGlobalScope) {
   self.slEscapeHtml = slEscapeHtml;
   self.slScoreCaptionTrack = slScoreCaptionTrack;
   self.slAppendFmt = slAppendFmt;
+  self.slDetectIsFrench = slDetectIsFrench;
+  self.slPlayWordAudio = slPlayWordAudio;
 }
+

@@ -29,8 +29,20 @@
 
     <section id="tab-settings" class="tab-panel">
       <div class="group">
+        <label class="field">
+          <span>学习目标语言</span>
+          <select id="targetLang">
+            <option value="en">🇬🇧 英语 (English)</option>
+            <option value="fr">🇫🇷 法语 (French)</option>
+            <option value="es">🇪🇸 西班牙语 (Spanish)</option>
+            <option value="de">🇩🇪 德语 (German)</option>
+            <option value="ja">🇯🇵 日语 (Japanese)</option>
+            <option value="ko">🇰🇷 韩语 (Korean)</option>
+            <option value="auto">🌐 自动检测 (Auto Detect)</option>
+          </select>
+        </label>
         <label class="row">
-          <span>显示英文（目标语言）</span>
+          <span>显示目标语言字幕/原文</span>
           <input type="checkbox" id="showTarget" />
         </label>
         <label class="row">
@@ -56,7 +68,7 @@
       </div>
 
       <div class="group">
-        <div class="group-title">全网英文网页/文章阅读设置</div>
+        <div class="group-title">全网网页/文章双语阅读设置</div>
         <label class="row">
           <span>开启网页阅读助手</span>
           <input type="checkbox" id="articleEnabled" />
@@ -191,8 +203,7 @@
     <section id="tab-vocab" class="tab-panel active">
       <div class="vocab-toolbar">
         <span id="vocabCount">0 词</span>
-        <div>
-          <button class="btn ghost" id="toggleFlashcards" title="切换列表/卡片复习模式">翻卡复习</button>
+        <div class="vocab-btn-group">
           <button class="btn ghost" id="syncVocab" title="与 Chrome 云端同步单词本">同步</button>
           <button class="btn ghost" id="importVocab" title="导入单词本（JSON/TSV）">导入</button>
           <button class="btn ghost" id="exportVocab" title="导出 Anki / TSV">导出</button>
@@ -201,35 +212,48 @@
       </div>
       <div class="vocab-filter-row">
         <input type="text" id="vocabSearch" placeholder="🔍 搜索单词、释义或例句…" class="vocab-search-input" />
+        <div class="vocab-lang-filters" id="vocabLangFilters">
+          <button class="btn ghost btn-sm active" data-lang="all">全部</button>
+          <button class="btn ghost btn-sm" data-lang="en">🇬🇧 英语</button>
+          <button class="btn ghost btn-sm" data-lang="fr">🇫🇷 法语</button>
+        </div>
       </div>
       <input type="file" id="importFileInput" accept=".json,.tsv,.txt" style="display:none" />
       <div id="vocabList" class="vocab-list"></div>
-      <div id="flashcardContainer" class="flashcard-container" hidden>
+      <p class="hint empty-hint" id="vocabEmpty" style="display:none;">
+        在视频字幕里点击英文单词，再点「加入生词本」。
+      </p>
+
+      <div id="flashcardContainer" class="flashcard-container">
         <div class="flashcard-card" id="flashcardCard">
           <div class="flashcard-front">
-            <div class="flashcard-word" id="fcWord">word</div>
-            <div class="flashcard-phonetic" id="fcPhonetic">/phonetic/</div>
-            <div class="flashcard-context" id="fcContext">Example sentence context...</div>
+            <div class="flashcard-word-wrap">
+              <div class="flashcard-word" id="fcWord"></div>
+              <button class="fc-audio-btn" id="fcAudioBtn" title="朗读单词">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+              </button>
+            </div>
+            <div class="flashcard-phonetic" id="fcPhonetic"></div>
+            <div class="flashcard-context" id="fcContext"></div>
             <div class="flashcard-hint">点击翻面看释义 ↺</div>
           </div>
           <div class="flashcard-back">
-            <div class="flashcard-meaning" id="fcMeaning">中文释义</div>
+            <div class="flashcard-meaning" id="fcMeaning"></div>
             <div class="flashcard-hint">点击翻回正面 ↺</div>
           </div>
         </div>
         <div class="flashcard-meta" id="flashcardMeta">
           <span class="meta-badge" id="fcReviewCount">第 0 次复习</span>
           <span class="meta-badge" id="fcNextTime">下次复习: 5分钟后</span>
+          <button class="meta-badge meta-btn" id="fcModeToggle" title="点击切换艾宾浩斯复习或随机复习">模式: 🎲 随机复习</button>
         </div>
         <div class="flashcard-nav">
-          <button class="btn ghost" id="fcPrev">‹ 上一个</button>
+          <button class="btn ghost" id="fcPrev" title="上一个">‹ 上一个</button>
+          <button class="btn ghost btn-random" id="fcRandom" title="随机抽取下一个生词">🎲 换一个</button>
           <span id="fcProgress">1 / 10</span>
-          <button class="btn ghost" id="fcNext">下一个 ›</button>
+          <button class="btn ghost" id="fcNext" title="下一个">下一个 ›</button>
         </div>
       </div>
-      <p class="hint empty-hint" id="vocabEmpty">
-        在视频字幕里点击英文单词，再点「加入生词本」。
-      </p>
     </section>
 
     <section id="tab-help" class="tab-panel">

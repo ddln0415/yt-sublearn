@@ -139,150 +139,211 @@
   opacity: 0.9;
 }
 
-/* Floating Dictionary Tooltip Modal */
-#sublearn-dict-modal {
+/* Force hide conflicting third-party hover translation popups (e.g. TransOver black bubble) */
+#transover-popup,
+.transover-popup,
+[id*="transover"],
+[class*="transover"],
+#transover_popup,
+div[class*="transover-target"] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Floating Dictionary Tooltip Modal (Exact Match to User UI Reference) */
+#sublearn-dict,
+#sublearn-dict-modal,
+.sl-dict,
+.sl-dict-modal {
   position: fixed !important;
   z-index: 2147483647 !important;
-  width: 340px;
-  background: var(--sl-article-bg);
-  border: 1px solid var(--sl-article-border);
-  border-radius: var(--sl-article-radius);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
-  color: var(--sl-article-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  padding: 16px;
-  font-size: 13px;
-  line-height: 1.5;
-  box-sizing: border-box;
-  animation: slFadeIn 0.2s ease;
+  width: 330px !important;
+  max-height: 380px !important;
+  overflow-y: auto !important;
+  background: #181926 !important;
+  color: #f3f4f6 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  padding: 16px !important;
+  pointer-events: auto !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+  box-sizing: border-box !important;
+  transition: opacity 0.15s ease, transform 0.15s ease !important;
 }
 
-@keyframes slFadeIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+#sublearn-dict[hidden],
+#sublearn-dict-modal[hidden],
+.sl-dict[hidden],
+.sl-dict-modal[hidden] {
+  display: none !important;
 }
 
-.sl-dict-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding-bottom: 8px;
+/* Word selected highlight state when dict is open */
+.sl-hard-word.sl-selected,
+.sl-reader-word.sl-selected,
+.sl-word.sl-selected {
+  background: #5b68f6 !important;
+  color: #ffffff !important;
+  border-radius: 3px !important;
+  text-shadow: none !important;
 }
 
-.sl-dict-title {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.sl-dict-word {
-  font-size: 18px;
-  font-weight: 700;
-  color: #ffffff;
-}
-
-.sl-dict-phonetic {
-  font-size: 12px;
-  color: var(--sl-article-subtext);
-}
-
-.sl-dict-audio-btn {
-  background: rgba(99, 102, 241, 0.2);
-  color: #a5b4fc;
-  border: none;
-  border-radius: 50%;
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.sl-dict-audio-btn:hover {
-  background: var(--sl-article-accent);
-  color: #ffffff;
-}
-
-.sl-dict-zh {
-  font-size: 14px;
-  color: #a6ccf5 !important;
-  margin-bottom: 10px;
-  font-weight: 500;
-  background: rgba(166, 204, 245, 0.12);
-  padding: 6px 10px;
-  border-radius: 6px;
-  line-height: 1.4;
-}
-
-.sl-dict-meanings {
-  max-height: 180px;
-  overflow-y: auto;
-  margin-bottom: 12px;
-  padding-right: 4px;
-}
-
-.sl-dict-meanings::-webkit-scrollbar {
+#sublearn-dict::-webkit-scrollbar,
+#sublearn-dict-modal::-webkit-scrollbar {
   width: 4px;
 }
-.sl-dict-meanings::-webkit-scrollbar-thumb {
+#sublearn-dict::-webkit-scrollbar-thumb,
+#sublearn-dict-modal::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.2);
   border-radius: 4px;
 }
 
+.sl-dict-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  margin-bottom: 12px !important;
+  border-bottom: none !important;
+  padding-bottom: 0 !important;
+}
+
+.sl-dict-title {
+  display: flex !important;
+  align-items: baseline !important;
+  gap: 8px !important;
+}
+
+.sl-dict-word {
+  font-size: 19px !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;
+  line-height: 1.2 !important;
+  letter-spacing: -0.01em !important;
+}
+
+.sl-dict-phonetic {
+  font-size: 12.5px !important;
+  color: #94a3b8 !important;
+}
+
+.sl-dict-audio-btn {
+  background: #25283f !important;
+  color: #a5b4fc !important;
+  border: none !important;
+  border-radius: 50% !important;
+  width: 32px !important;
+  height: 32px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+  padding: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+.sl-dict-audio-btn:hover {
+  background: #5b68f6 !important;
+  color: #ffffff !important;
+  transform: scale(1.08) !important;
+}
+
+.sl-dict-audio-btn:active {
+  transform: scale(0.92) !important;
+}
+
+/* Rounded Highlight Card for Chinese Translation */
+.sl-dict-zh {
+  background: #232738 !important;
+  color: #a6ccf5 !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  padding: 10px 14px !important;
+  border-radius: 10px !important;
+  margin-bottom: 12px !important;
+  line-height: 1.45 !important;
+  box-sizing: border-box !important;
+}
+
+.sl-dict-meanings {
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  margin-bottom: 14px !important;
+}
+
 .sl-meaning-item {
-  margin-bottom: 8px;
+  margin-bottom: 10px !important;
 }
 
 .sl-pos-tag {
-  font-style: italic;
-  font-weight: 600;
-  color: #c084fc;
-  margin-right: 6px;
+  color: #c084fc !important;
+  font-style: italic !important;
+  font-weight: 600 !important;
+  font-size: 12.5px !important;
+  margin-bottom: 2px !important;
+}
+
+.sl-dict-def {
+  color: #f1f5f9 !important;
+  font-size: 13.5px !important;
+  margin-bottom: 4px !important;
 }
 
 .sl-dict-example {
-  font-size: 12px;
-  color: var(--sl-article-subtext);
-  margin-top: 2px;
-  padding-left: 8px;
-  border-left: 2px solid rgba(255, 255, 255, 0.2);
+  color: #94a3b8 !important;
+  font-size: 12px !important;
+  margin-top: 4px !important;
+  padding-left: 8px !important;
+  border-left: 2px solid rgba(255, 255, 255, 0.18) !important;
+  line-height: 1.4 !important;
+}
+
+.sl-muted {
+  color: #94a3b8 !important;
+  font-size: 13px !important;
 }
 
 .sl-dict-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: 12px !important;
 }
 
 .sl-add-vocab-btn {
-  width: 100%;
-  background: var(--sl-article-accent);
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  padding: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  transition: background 0.2s;
+  width: 100% !important;
+  background: #5b68f6 !important;
+  color: #ffffff !important;
+  border: none !important;
+  border-radius: 10px !important;
+  padding: 10px 16px !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  box-shadow: 0 4px 14px rgba(91, 104, 246, 0.35) !important;
+  transition: all 0.15s ease !important;
 }
 
 .sl-add-vocab-btn:hover {
-  background: var(--sl-article-accent-hover);
+  background: #4f46e5 !important;
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.45) !important;
+  transform: translateY(-1px) !important;
+}
+
+.sl-add-vocab-btn:active {
+  transform: translateY(0) !important;
 }
 
 .sl-add-vocab-btn.sl-saved {
+  background: #10b981 !important;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35) !important;
+}
   background: #10b981;
 }
 
@@ -463,3 +524,71 @@
   color: #fff;
   background: rgba(255, 255, 255, 0.1);
 }
+
+/* Toast & Reading Progress Highlight */
+.sl-reader-toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: rgba(30, 30, 46, 0.95);
+  border: 1px solid rgba(99, 102, 241, 0.5);
+  color: #c7d2fe;
+  padding: 8px 18px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 10000000;
+  backdrop-filter: blur(8px);
+}
+
+.sl-reader-toast.sl-show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.sl-reader-paragraph.sl-reader-highlight-active {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.35), 0 8px 24px rgba(0, 0, 0, 0.4) !important;
+  transition: border-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+/* Page-level Reading Progress Toast & Highlight */
+.sl-page-toast {
+  position: fixed !important;
+  bottom: 28px !important;
+  left: 50% !important;
+  transform: translateX(-50%) translateY(20px) !important;
+  background: rgba(30, 30, 46, 0.95) !important;
+  border: 1px solid rgba(99, 102, 241, 0.6) !important;
+  color: #c7d2fe !important;
+  padding: 8px 20px !important;
+  border-radius: 24px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5) !important;
+  pointer-events: none !important;
+  opacity: 0 !important;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  z-index: 2147483647 !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  backdrop-filter: blur(8px) !important;
+}
+
+.sl-page-toast.sl-show {
+  opacity: 1 !important;
+  transform: translateX(-50%) translateY(0) !important;
+}
+
+.sl-reading-active-para {
+  border-left: 3px solid #6366f1 !important;
+  padding-left: 10px !important;
+  border-radius: 4px !important;
+  background: rgba(99, 102, 241, 0.08) !important;
+  transition: all 0.4s ease !important;
+}
+

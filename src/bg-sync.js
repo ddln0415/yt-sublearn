@@ -8,17 +8,27 @@ let isSavingVocabToSync = false;
 
 async function broadcastVocabUpdate() {
   const { vocab = [] } = await chrome.storage.local.get("vocab");
-  const tabs = await chrome.tabs.query({
-    url: ["*://www.youtube.com/*", "*://youtube.com/*", "*://m.youtube.com/*"],
-  });
-  for (const tab of tabs) {
-    try {
-      chrome.tabs.sendMessage(tab.id, {
-        type: "VOCAB_UPDATED",
-        vocab,
-      }).catch(() => {});
-    } catch (_) {}
-  }
+  
+  // Broadcast to popup / extension internal views
+  try {
+    chrome.runtime.sendMessage({
+      type: "VOCAB_UPDATED",
+      vocab,
+    }).catch(() => {});
+  } catch (_) {}
+
+  // Broadcast to all active tabs (YouTube, article pages, etc.)
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const tab of tabs) {
+      try {
+        chrome.tabs.sendMessage(tab.id, {
+          type: "VOCAB_UPDATED",
+          vocab,
+        }).catch(() => {});
+      } catch (_) {}
+    }
+  } catch (_) {}
 }
 
 async function saveVocabToSync(vocab) {
@@ -113,7 +123,7 @@ async function syncVocabWithCloud() {
       if (!existing) {
         mergedMap.set(key, { ...item });
       } else {
-        for (const f of ["meaning", "phonetic", "context", "longman", "videoTitle", "videoId", "chapterTitle", "start", "end"]) {
+        for (const f of ["meaning", "phonetic", "context", "longman", "videoTitle", "videoId", "chapterTitle", "lang", "start", "end"]) {
           if (!existing[f] && item[f]) {
             existing[f] = item[f];
           }
@@ -148,13 +158,16 @@ async function syncVocabWithCloud() {
 
 async function syncVocabFromServer() {
   try {
-    const res = await fetch("http://127.0.0.1:8123/api/vocab");
-    if (!res.ok) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 600);
+    const res = await fetch("http://127.0.0.1:8123/api/vocab", { signal: controller.signal }).catch(() => null);
+    clearTimeout(timer);
+    if (!res || !res.ok) return;
     const serverVocab = await res.json();
     const { vocab = [] } = await chrome.storage.local.get("vocab");
 
-    const localMap = new Map(vocab.map(v => [v.word.toLowerCase(), v]));
-    const serverMap = new Map(serverVocab.map(v => [v.word.toLowerCase(), v]));
+    const localMap = new Map(vocab.map((v) => [v.word.toLowerCase(), v]));
+    const serverMap = new Map(serverVocab.map((v) => [v.word.toLowerCase(), v]));
 
     let changed = false;
 
@@ -162,11 +175,15 @@ async function syncVocabFromServer() {
     for (const [wordLower, item] of localMap.entries()) {
       if (!serverMap.has(wordLower)) {
         try {
+          const postCtrl = new AbortController();
+          const pTimer = setTimeout(() => postCtrl.abort(), 400);
           await fetch("http://127.0.0.1:8123/api/vocab", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(item)
-          });
+            body: JSON.stringify(item),
+            signal: postCtrl.signal,
+          }).catch(() => {});
+          clearTimeout(pTimer);
         } catch (_) {}
       }
     }
@@ -186,7 +203,7 @@ async function syncVocabFromServer() {
         let localChanged = false;
         let serverChanged = false;
 
-        for (const key of ["chapterTitle", "longman", "phonetic", "context", "meaning", "videoTitle", "videoId"]) {
+        for (const key of ["chapterTitle", "longman", "phonetic", "context", "meaning", "videoTitle", "videoId", "lang"]) {
           if (serverItem[key] && !localItem[key]) {
             localItem[key] = serverItem[key];
             localChanged = true;
@@ -203,11 +220,15 @@ async function syncVocabFromServer() {
 
         if (serverChanged) {
           try {
+            const patchCtrl = new AbortController();
+            const ptTimer = setTimeout(() => patchCtrl.abort(), 400);
             await fetch("http://127.0.0.1:8123/api/vocab", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(localItem)
-            });
+              body: JSON.stringify(localItem),
+              signal: patchCtrl.signal,
+            }).catch(() => {});
+            clearTimeout(ptTimer);
           } catch (_) {}
         }
       }

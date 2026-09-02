@@ -21,3 +21,7 @@ __pycache__/
 # Chrome Extension local package zips
 *.zip
 *.crx
+
+# Agent environment
+.agents/
+skills-lock.json

@@ -244,11 +244,12 @@ async function translateBatchGlm(texts, from, to, apiKey, model, retryCount = 0)
     const one = await translateOneGlm(texts[0], from, to, apiKey, model);
     return [one];
   }
+  const srcLabel = String(from || "").toLowerCase().startsWith("fr") ? "French" : (from || "English");
   const targetLabel =
     String(to || "").toLowerCase().startsWith("zh") ? "简体中文" : to;
   const system = [
-    "You are a strict 1-to-1 subtitle translator.",
-    `Translate each numbered English subtitle line into ${targetLabel}.`,
+    "You are a strict 1-to-1 subtitle and text translator.",
+    `Translate each numbered ${srcLabel} line into ${targetLabel}.`,
     "Return ONLY a JSON object with matching keys '1', '2', '3'... corresponding to each input line number.",
     "Do NOT combine, merge, or skip lines. Every input line key MUST have a separate translated string value in the output object.",
   ].join(" ");
@@ -288,6 +289,7 @@ async function translateBatchGlm(texts, from, to, apiKey, model, retryCount = 0)
 /** 单句：纯中文输出，避免 JSON 数组开销，首译延迟最低 */
 async function translateOneGlm(text, from, to, apiKey, model, retryCount = 0) {
   if (!apiKey) throw new Error("GLM API Key 未配置");
+  const srcLabel = String(from || "").toLowerCase().startsWith("fr") ? "French" : (from || "English");
   const targetLabel =
     String(to || "").toLowerCase().startsWith("zh") ? "简体中文" : to;
   try {
@@ -297,7 +299,7 @@ async function translateOneGlm(text, from, to, apiKey, model, retryCount = 0) {
       [
         {
           role: "system",
-          content: `Translate English subtitle to ${targetLabel}. Reply with ONLY the translation text, no quotes/notes.`,
+          content: `Translate ${srcLabel} text/subtitle to ${targetLabel}. Reply with ONLY the translation text, no quotes/notes.`,
         },
         { role: "user", content: String(text || "") },
       ],

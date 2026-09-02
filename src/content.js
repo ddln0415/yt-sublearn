@@ -1039,8 +1039,42 @@
     $("#sl-dict-audio").addEventListener("click", () => {
       const word = $("#sl-dict-word").textContent;
       if (word) {
-        const audio = new Audio(`https://dict.youdao.com/dictvoice?type=2&audio=${encodeURIComponent(word)}`);
-        audio.play().catch(err => console.error("Audio play failed:", err));
+        let currentCueText = "";
+        if (STATE.activeIndex >= 0 && STATE.cues[STATE.activeIndex]) {
+          currentCueText = STATE.cues[STATE.activeIndex].text || "";
+        }
+        if (typeof slPlayWordAudio === "function") {
+          slPlayWordAudio(word, {
+            targetLang: STATE.settings?.targetLang,
+            context: currentCueText,
+          });
+        } else {
+          const srcLang = STATE.settings?.targetLang || "fr";
+          const isFrench = srcLang.startsWith("fr") || /[àâæçéèêëîïôœùûüÿÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ]/i.test(word + " " + currentCueText);
+          if (isFrench) {
+            const gUrl = `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=fr&q=${encodeURIComponent(word)}`;
+            const audio = new Audio(gUrl);
+            audio.play().catch(() => {
+              if ("speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(word);
+                utter.lang = "fr-FR";
+                window.speechSynthesis.speak(utter);
+              }
+            });
+          } else {
+            const youdaoUrl = `https://dict.youdao.com/dictvoice?type=2&audio=${encodeURIComponent(word)}`;
+            const audio = new Audio(youdaoUrl);
+            audio.play().catch(() => {
+              if ("speechSynthesis" in window) {
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(word);
+                utter.lang = "en-US";
+                window.speechSynthesis.speak(utter);
+              }
+            });
+          }
+        }
       }
     });
 
@@ -1613,10 +1647,17 @@
       : `v2|${word.toLowerCase()}`;
     let entry = STATE.dictCache.get(cacheKey);
     if (!entry) {
+      const prefLang = STATE.settings?.targetLang;
+      const isFr = typeof slDetectIsFrench === "function"
+        ? slDetectIsFrench(word, contextText, prefLang)
+        : ((prefLang || "").startsWith("fr") || /[àâæçéèêëîïôœùûüÿ]/i.test(word + " " + contextText));
+      const srcLang = isFr ? "fr" : (prefLang && prefLang !== "auto" ? prefLang : "en");
       const res = await send({
         type: "LOOKUP_WORD",
         word,
         context: contextText,
+        lang: srcLang,
+        from: srcLang,
       });
       if (res?.error && (res.error.includes("context") || res.error.includes("invalidated"))) {
         $("#sl-dict-body").innerHTML =
@@ -1680,18 +1721,19 @@
         meaning:
           entry.zh || entry.meanings?.[0]?.definitions?.[0]?.definition || "",
         phonetic: entry.phonetic || "",
+        longman: entry.meanings?.[0]?.definitions?.[0]?.definition || "",
         context: cue?.text || "",
+        lang: srcLang || "en",
         videoId: STATE.videoId,
         videoTitle: document.title.replace(/ - YouTube$/, ""),
+        sourceType: "youtube",
         start: typeof cue?.start === "number" ? cue.start : null,
         end: typeof cue?.end === "number" ? cue.end : null,
       });
       if (res?.error && (res.error.includes("context") || res.error.includes("invalidated"))) {
         showToast("插件已被重装/更新，请刷新页面后再试");
-      } else if (res?.duplicated) {
-        showToast("生词本中已有该词");
       } else if (res?.ok) {
-        showToast(`已收藏：${entry.word}`);
+        showToast(res.duplicated ? `已在生词本中并置顶：${entry.word}` : `已收藏：${entry.word}`);
       } else {
         showToast("收藏失败");
       }
@@ -1759,6 +1801,16 @@
     const vocabRes = await send({ type: "GET_VOCAB" });
     if (vocabRes?.vocab) {
       STATE.vocabWords = new Set(vocabRes.vocab.map((v) => v.word.toLowerCase()));
+      for (const v of vocabRes.vocab) {
+        if (!v || !v.word) continue;
+        const entry = {
+          word: v.word,
+          phonetic: (v.phonetic || "").replace(/^\/+|\/+$/g, ""),
+          zh: v.meaning || "",
+          meanings: v.longman ? [{ partOfSpeech: "", definitions: [{ definition: v.longman }] }] : [],
+        };
+        STATE.dictCache.set(`v2|${v.word.toLowerCase()}`, entry);
+      }
     }
   }
 

@@ -97,15 +97,31 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
   }
 }
 
-async function fetchGoogleWordSenses(word) {
+async function fetchGoogleWordSenses(word, sourceLang = "en") {
   try {
+    const sl = (sourceLang || "en").toLowerCase().startsWith("fr") ? "fr" : (sourceLang || "en");
     const url =
-      "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&dt=bd&dt=md&q=" +
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=zh-CN&dt=t&dt=bd&dt=md&dt=rm&q=` +
       encodeURIComponent(word);
-    const res = await fetchWithTimeout(url, {}, 3500);
-    if (!res.ok) return { bareZh: "", senses: [], bilingual: [], googleMeanings: [] };
+    const res = await fetchWithTimeout(url, {}, 1800);
+    if (!res.ok) return { bareZh: "", phonetic: "", senses: [], bilingual: [], googleMeanings: [] };
     const data = await res.json();
     const bareZh = (data[0] || []).map((s) => s[0] || "").join("").trim();
+
+    let phonetic = "";
+    if (data[0] && Array.isArray(data[0])) {
+      for (const item of data[0]) {
+        if (Array.isArray(item)) {
+          if (item[3] && typeof item[3] === "string") {
+            phonetic = item[3].trim();
+            break;
+          } else if (item[2] && typeof item[2] === "string" && !/[\u4e00-\u9fff]/.test(item[2])) {
+            phonetic = item[2].trim();
+            break;
+          }
+        }
+      }
+    }
 
     const senses = [];
     for (const block of data[12] || []) {
@@ -129,10 +145,9 @@ async function fetchGoogleWordSenses(word) {
         if (zh) bilingual.push(String(zh).trim());
       }
     }
-    return { bareZh, senses, bilingual, googleMeanings };
+    return { bareZh, phonetic, senses, bilingual, googleMeanings };
   } catch (e) {
-    console.warn("[SubLearn] fetchGoogleWordSenses failed", e);
-    return { bareZh: "", senses: [], bilingual: [], googleMeanings: [] };
+    return { bareZh: "", phonetic: "", senses: [], bilingual: [], googleMeanings: [] };
   }
 }
 
@@ -206,9 +221,7 @@ async function translateWordWithContext(word, context) {
   try {
     const fromSenses = await translateBestSenseInContext(word, ctx);
     if (fromSenses && /[\u4e00-\u9fff]/.test(fromSenses)) return fromSenses;
-  } catch (e) {
-    console.warn("[SubLearn] sense scoring translate failed", e);
-  }
+  } catch (_) {}
 
   try {
     const re = new RegExp(`\\b${escapeRegExp(word)}\\b`, "i");
@@ -228,9 +241,7 @@ async function translateWordWithContext(word, context) {
         }
       }
     }
-  } catch (e) {
-    console.warn("[SubLearn] bracket contextual translate failed", e);
-  }
+  } catch (_) {}
 
   try {
     const phrase = extractLocalPhrase(word, ctx, 3);
@@ -244,9 +255,7 @@ async function translateWordWithContext(word, context) {
         return stripZhNoise(phraseZh);
       }
     }
-  } catch (e) {
-    console.warn("[SubLearn] phrase contextual translate failed", e);
-  }
+  } catch (_) {}
 
   return "";
 }
@@ -294,200 +303,122 @@ function resolveAmbiguousZh(word, zh, context) {
   return { zh, forced: false };
 }
 
-function scoreFreeDictDef(defObj, context, word) {
-  const def = defObj?.definition || "";
-  const example = defObj?.example || "";
-  let score = scoreDefAgainstContext(def, context, word);
-  if (example) {
-    score += scoreDefAgainstContext(example, context, word) * 0.5;
+async function fetchYoudaoWordSenses(word) {
+  try {
+    const url = `https://dict.youdao.com/suggest?num=1&doctype=json&q=${encodeURIComponent(word)}`;
+    const res = await fetchWithTimeout(url, {}, 3000);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const entry = data?.data?.entries?.[0];
+    if (!entry || !entry.explain) return null;
+
+    const explain = String(entry.explain).trim();
+    const posMatch = explain.match(/^([a-z]+\.)\s*(.*)$/i);
+    const pos = posMatch ? posMatch[1] : "";
+    const zh = posMatch ? posMatch[2] : explain;
+
+    const meanings = [];
+    if (zh) {
+      meanings.push({
+        partOfSpeech: pos,
+        definitions: zh.split(/[；;]/).map((d) => ({ definition: d.trim() })).filter((d) => d.definition),
+      });
+    }
+
+    return {
+      word: entry.entry || word,
+      zh: zh || explain,
+      meanings,
+      phonetic: "",
+    };
+  } catch (_) {
+    return null;
   }
-  if (example && context) {
-    const ex = example.toLowerCase();
-    const ctx = context.toLowerCase();
-    if (ex.includes("for the sake") && ctx.includes("sake")) score += 50;
-  }
-  return score;
 }
 
-function reorderMeaningsByContext(meanings, context, word) {
-  if (!meanings?.length || !context) return meanings || [];
-  return meanings
-    .map((m) => {
-      const defs = (m.definitions || [])
-        .map((d) => ({ d, score: scoreFreeDictDef(d, context, word) }))
-        .sort((a, b) => b.score - a.score)
-        .map((x) => x.d);
-      const top = defs[0] ? scoreFreeDictDef(defs[0], context, word) : -1;
-      return { ...m, definitions: defs, _score: top };
-    })
-    .sort((a, b) => (b._score || 0) - (a._score || 0))
-    .map(({ _score, ...rest }) => rest);
-}
-
-async function lookupWord(word, context = "") {
+async function lookupWord(word, context = "", sourceLang = "en") {
+  const srcLang = (sourceLang || "en").toLowerCase();
   const clean =
     typeof slCleanWord === "function"
       ? slCleanWord(word)
-      : (word || "").toLowerCase().replace(/[^a-z'-]/gi, "");
+      : (word || "").toLowerCase().replace(/[^a-z\u00C0-\u024F\u1E00-\u1EFF'-]/gi, "");
   if (!clean) return null;
 
   const ctx = String(context || "").trim();
-  const cacheKeyStr = `${clean}|${ctx}`;
+  const cacheKeyStr = `${clean}|${srcLang}`;
 
   if (dictionaryCache.has(cacheKeyStr)) {
     return dictionaryCache.get(cacheKeyStr);
   }
 
+  // 1. Contextual gloss (instant)
   let zh = ctx ? getContextualGloss(clean, ctx) : "";
-  let zhSource = zh ? "gloss" : "";
 
-  // 1. Direct fetch from Google Word Senses (fast, high-quality concise Chinese gloss without API key)
-  let gSenses = null;
-  if (!zh) {
-    gSenses = await fetchGoogleWordSenses(clean);
-    if (gSenses && gSenses.bareZh && /[\u4e00-\u9fff]/.test(gSenses.bareZh)) {
+  // 2. Google Translate lookup
+  let gSenses = await fetchGoogleWordSenses(clean, srcLang);
+
+  if (!zh && gSenses) {
+    if (gSenses.bareZh && /[\u4e00-\u9fff]/.test(gSenses.bareZh)) {
       zh = stripZhNoise(gSenses.bareZh);
-      zhSource = "google-gtx";
-    } else if (gSenses?.bilingual?.length) {
-      // bareZh 偶发为空时，用词典式中文义项兜底
+    } else if (gSenses.bilingual?.length) {
       const glosses = gSenses.bilingual
         .filter((s) => s && /[\u4e00-\u9fff]/.test(s))
         .slice(0, 4);
       if (glosses.length) {
         zh = stripZhNoise(glosses.join("；"));
-        zhSource = "google-bd";
       }
     }
   }
 
-  // 2. Fetch FreeDictionary API for English definitions, phonetics & part of speech
-  let entry = null;
-  let freeMeanings = [];
-  try {
-    const res = await fetchWithTimeout(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`,
-      {},
-      3500
-    );
-    if (res.ok) {
-      const data = await res.json();
-      entry = data[0] || null;
-      freeMeanings = entry?.meanings || [];
-    }
-  } catch (e) {
-    console.warn("[SubLearn] dictionary error", e);
-  }
-
-  // If contextual gloss or google gloss is empty, try translating the best sense or context
-  if (!zh && freeMeanings.length) {
-    const flat = [];
-    for (const m of freeMeanings) {
-      for (const d of m.definitions || []) {
-        flat.push(d);
-      }
-    }
-    if (flat.length) {
-      let best = flat[0];
-      let bestScore = -Infinity;
-      for (const d of flat) {
-        const sc = ctx ? scoreFreeDictDef(d, ctx, clean) : 0;
-        if (sc > bestScore) {
-          bestScore = sc;
-          best = d;
-        }
-      }
-      const enShort = String(best.definition || "")
-        .split(/[.;]/)[0]
-        .trim()
-        .slice(0, 120);
-      if (enShort) {
-        try {
-          const fromDef = await translateOne(enShort, "en", "zh-CN");
-          if (fromDef && /[\u4e00-\u9fff]/.test(fromDef)) {
-            zh = stripZhNoise(fromDef);
-            zhSource = "dict-def";
-          }
-        } catch (_) {}
+  // 3. Lemmatization Fallback (knuckles -> knuckle, snoozed -> snooze, moaned -> moan)
+  if (!zh && typeof slStemFallbacks === "function") {
+    const stems = slStemFallbacks(clean);
+    for (const stem of stems) {
+      const stemSenses = await fetchGoogleWordSenses(stem, srcLang);
+      if (stemSenses?.bareZh && /[\u4e00-\u9fff]/.test(stemSenses.bareZh)) {
+        zh = stripZhNoise(stemSenses.bareZh);
+        gSenses = stemSenses;
+        break;
       }
     }
   }
 
-  if (!zh && ctx) {
-    try {
-      zh = await translateWordWithContext(clean, ctx);
-      if (zh && /[\u4e00-\u9fff]/.test(zh)) zhSource = "context";
-    } catch (e) {
-      console.warn("[SubLearn] translateWordWithContext fail", e);
-    }
-  }
-
+  // 4. Youdao Dictionary Fallback (ultra reliable fallback when Google fails/rate-limits)
+  let ydResult = null;
   if (!zh) {
-    try {
-      zh = await translateOne(clean, "en", "zh-CN");
-      if (zh && /[\u4e00-\u9fff]/.test(zh)) zhSource = "word";
-    } catch (e) {
-      console.warn("[SubLearn] translateOne fallback fail", e);
+    ydResult = await fetchYoudaoWordSenses(clean);
+    if (!ydResult && typeof slStemFallbacks === "function") {
+      const stems = slStemFallbacks(clean);
+      for (const stem of stems) {
+        ydResult = await fetchYoudaoWordSenses(stem);
+        if (ydResult) break;
+      }
+    }
+    if (ydResult?.zh) {
+      zh = ydResult.zh;
     }
   }
 
   const resolved = resolveAmbiguousZh(clean, zh, ctx);
-  if (resolved.forced) {
-    zh = resolved.zh;
-    zhSource = "ambiguous-fix";
-  } else {
-    zh = resolved.zh;
-  }
+  zh = resolved.zh;
 
-  // Ensure zh NEVER equals raw English word
-  if (zh && !/[\u4e00-\u9fff]/.test(zh)) {
-    zh = "";
-  }
-
-  const meanings = reorderMeaningsByContext(
-    (freeMeanings || []).slice(0, 3).map((m) => ({
-      partOfSpeech: m.partOfSpeech || "",
-      definitions: (m.definitions || []).slice(0, 3).map((d) => ({
-        definition: d.definition,
-        example: d.example || "",
-      })),
-    })),
-    ctx,
-    clean
-  ).map((m) => ({
-    ...m,
-    definitions: (m.definitions || []).slice(0, 2),
-  }));
-
-  const phoneticStr =
-    entry?.phonetic ||
-    (entry?.phonetics && entry.phonetics.find((p) => p.text)?.text) ||
-    entry?.phonetics?.[0]?.text ||
-    "";
+  if (zh && !/[\u4e00-\u9fff]/.test(zh)) zh = "";
 
   const finalMeanings =
-    meanings && meanings.length
-      ? meanings
-      : gSenses?.googleMeanings && gSenses.googleMeanings.length
+    gSenses?.googleMeanings && gSenses.googleMeanings.length
       ? gSenses.googleMeanings
-      : [
-          {
-            partOfSpeech: "n./v.",
-            definitions: [
-              {
-                definition: zh || clean,
-                example: ctx ? ctx.slice(0, 100) : "",
-              },
-            ],
-          },
-        ];
+      : (ydResult?.meanings && ydResult.meanings.length)
+      ? ydResult.meanings
+      : zh
+      ? [{ partOfSpeech: "", definitions: [{ definition: zh }] }]
+      : [];
 
   const result = {
-    word: entry?.word || clean,
-    phonetic: phoneticStr,
+    word: clean,
+    phonetic: (gSenses?.phonetic || "").replace(/^\/+|\/+$/g, ""),
     meanings: finalMeanings,
     zh: zh || "",
-    zhSource: zhSource || "word",
-    source: entry ? "dictionary" : "translate",
+    source: "translate",
   };
 
   if (result.zh) {
@@ -499,6 +430,7 @@ async function lookupWord(word, context = "") {
   }
 
   return result;
+
 }
 
 const INNERTUBE_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
@@ -634,9 +566,17 @@ async function fetchCaptionUrl(url) {
   return { ok: false, error: "empty or blocked (possibly PoToken required)" };
 }
 
+const LONGMAN_CACHE = new Map();
+const LONGMAN_CACHE_MAX = 300;
+
 async function getLongmanDefinition(word, context = "", wordZh = "") {
   const clean = (word || "").toLowerCase().replace(/[^a-z'-]/gi, "");
   if (!clean) return "";
+
+  const cacheKey = `${clean}|${String(context || "").slice(0, 100)}|${String(wordZh || "")}`;
+  if (LONGMAN_CACHE.has(cacheKey)) {
+    return LONGMAN_CACHE.get(cacheKey);
+  }
 
   async function fetchSenses(w) {
     try {
@@ -646,20 +586,32 @@ async function getLongmanDefinition(word, context = "", wordZh = "") {
       } else {
         url = `https://www.ldoceonline.com/dictionary/${encodeURIComponent(w)}`;
       }
-      const res = await fetch(url, {
+      const res = await fetchWithTimeout(url, {
         headers: {
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         }
-      });
+      }, 3500);
       if (!res.ok) return { results: [], crossRefs: [] };
       const html = await res.text();
+      
+      const crossRefs = [];
       if (html.includes("class=\"didyoumean\"") || html.includes("Suggestions for ")) {
-        return { results: [], crossRefs: [] };
+        const suggRegex = /<a\s+[^>]*href="(\/dictionary\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+        let sm;
+        while ((sm = suggRegex.exec(html)) !== null) {
+          const sTitle = sm[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+          if (sTitle && !sm[1].includes("didyoumean") && !sm[1].includes("search")) {
+            crossRefs.push({
+              href: sm[1],
+              title: sTitle
+            });
+          }
+        }
+        return { results: [], crossRefs };
       }
       
       const sensesRaw = html.split('<span class="Sense"');
       const results = [];
-      const crossRefs = [];
       
       for (let i = 1; i < sensesRaw.length; i++) {
         let senseHtml = sensesRaw[i].replace(/<span[^>]*class="[^"]*speaker[^"]*"[^>]*>([\s\S]*?)<\/span>/gi, "");
@@ -738,73 +690,78 @@ async function getLongmanDefinition(word, context = "", wordZh = "") {
 
   async function getBestMatch(sensesList) {
     if (!sensesList || sensesList.length === 0) return "";
+    if (sensesList.length === 1) return sensesList[0].def;
     
     if (context || wordZh) {
       try {
-        const topSenses = sensesList.slice(0, 20);
-        const translatedDefs = await Promise.all(
-          topSenses.map((s) => translateOne(s.def, "en", "zh-CN"))
-        );
-        
-        let bestScore = -1;
-        let bestIndex = 0;
-        
-        for (let i = 0; i < topSenses.length; i++) {
-          const s = topSenses[i];
-          const defZh = translatedDefs[i] || "";
-          let score = 0;
-          
-          if (context) {
-            const cleanCtx = context.toLowerCase();
+        const topSenses = sensesList.slice(0, 8);
+        const scores = new Array(topSenses.length).fill(0);
+        const cleanCtx = (context || "").toLowerCase();
+        const cleanWordZh = (wordZh || "").trim();
+
+        // 1. Fast local scoring using context and example overlap
+        if (cleanCtx) {
+          for (let i = 0; i < topSenses.length; i++) {
+            const s = topSenses[i];
             for (const ex of s.examples) {
               const cleanEx = ex.toLowerCase();
               if (cleanCtx.includes(cleanEx) || cleanEx.includes(cleanCtx)) {
-                score += 150;
+                scores[i] += 150;
               }
-              const exWords = new Set(cleanEx.match(/[a-z]+/gi) || []);
-              const ctxWords = new Set(cleanCtx.match(/[a-z]+/gi) || []);
-              const stopWords = new Set(['and', 'the', 'should', 'be', 'at', 'a', 'in', 'of', 'to', 'is', 'are', 'was', 'were', 'it', 'there', 'for', 'on', 'with', 'by', 'as', 'an', clean]);
-              let commonCount = 0;
+              const exWords = cleanEx.match(/[a-z]+/gi) || [];
               for (const w of exWords) {
-                if (ctxWords.has(w) && !stopWords.has(w)) {
-                  commonCount++;
+                if (w.length > 2 && cleanCtx.includes(w)) {
+                  scores[i] += 10;
                 }
               }
-              score += commonCount * 10;
             }
-          }
-          
-          if (wordZh) {
-            const cleanWordZh = wordZh.trim();
-            const parts = cleanWordZh.split(/[,，;；/／\s]+/).map(p => p.trim()).filter(Boolean);
-            for (const part of parts) {
-              if (defZh.includes(part)) {
-                score += 80;
-              }
-              if (/[a-z]/i.test(part) && s.def.toLowerCase().includes(part.toLowerCase())) {
-                score += 80;
-              }
-              if (/[\u4e00-\u9fff]/.test(part)) {
-                let commonChars = 0;
-                const partSet = new Set(part);
-                for (const char of new Set(defZh)) {
-                  if (partSet.has(char)) {
-                    commonChars++;
-                  }
-                }
-                score += commonChars * 20;
+            // Definition text overlap with context
+            const defWords = (s.def || "").toLowerCase().match(/[a-z]+/gi) || [];
+            for (const w of defWords) {
+              if (w.length > 3 && cleanCtx.includes(w)) {
+                scores[i] += 8;
               }
             }
-          }
-          
-          if (score > bestScore) {
-            bestScore = score;
-            bestIndex = i;
           }
         }
-        
-        if (bestScore > 0) {
+
+        // If strong context match exists, return immediately without waiting for translation
+        let bestScore = Math.max(...scores);
+        let bestIndex = scores.indexOf(bestScore);
+        if (bestScore >= 50) {
           return topSenses[bestIndex].def;
+        }
+
+        // 2. Target translate top 3 only if Chinese disambiguation is needed
+        if (cleanWordZh) {
+          const candidateSenses = topSenses.slice(0, 3);
+          const translatedDefs = await Promise.all(
+            candidateSenses.map((s) => translateOne(s.def, "en", "zh-CN"))
+          );
+          
+          const parts = cleanWordZh.split(/[,，;；/／\s]+/).map(p => p.trim()).filter(Boolean);
+          for (let i = 0; i < candidateSenses.length; i++) {
+            const defZh = translatedDefs[i] || "";
+            for (const part of parts) {
+              if (defZh.includes(part)) {
+                scores[i] += 80;
+              }
+              if (/[a-z]/i.test(part) && candidateSenses[i].def.toLowerCase().includes(part.toLowerCase())) {
+                scores[i] += 80;
+              }
+              if (/[\u4e00-\u9fff]/.test(part)) {
+                for (const char of new Set(part)) {
+                  if (defZh.includes(char)) scores[i] += 20;
+                }
+              }
+            }
+          }
+
+          bestScore = Math.max(...scores.slice(0, 3));
+          bestIndex = scores.indexOf(bestScore);
+          if (bestScore > 0) {
+            return candidateSenses[bestIndex].def;
+          }
         }
       } catch (err) {
         console.warn("[SubLearn] scoring definitions failed, falling back", err);
@@ -814,6 +771,7 @@ async function getLongmanDefinition(word, context = "", wordZh = "") {
     return sensesList.slice(0, 2).map(s => s.def).join("; ");
   }
 
+  let finalDef = "";
   let { results: senses, crossRefs } = await fetchSenses(clean);
   
   if (crossRefs.length > 0) {
@@ -825,7 +783,8 @@ async function getLongmanDefinition(word, context = "", wordZh = "") {
           senses = refData.results;
         }
       }
-    } else {
+    }
+    if (senses.length === 0) {
       const firstRef = crossRefs[0];
       const refData = await fetchSenses(firstRef.href);
       if (refData.results.length > 0) {
@@ -835,53 +794,46 @@ async function getLongmanDefinition(word, context = "", wordZh = "") {
   }
 
   if (senses.length > 0) {
-    const matched = await getBestMatch(senses);
-    if (matched) return matched;
+    finalDef = await getBestMatch(senses);
   }
 
-  let fallbacks = [];
-  if (clean.endsWith("ies")) {
-    fallbacks.push(clean.slice(0, -3) + "y");
-  }
-  if (clean.endsWith("es") && clean.length > 3) {
-    fallbacks.push(clean.slice(0, -2));
-  }
-  if (clean.endsWith("s") && !clean.endsWith("ss") && clean.length > 2) {
-    fallbacks.push(clean.slice(0, -1));
-  }
-  if (clean.endsWith("ed") && clean.length > 3) {
-    fallbacks.push(clean.slice(0, -2));
-    fallbacks.push(clean.slice(0, -1));
-  }
-  if (clean.endsWith("ing") && clean.length > 4) {
-    fallbacks.push(clean.slice(0, -3));
-    fallbacks.push(clean.slice(0, -3) + "e");
-  }
+  if (!finalDef) {
+    const fallbacks = (typeof slStemFallbacks === "function" ? slStemFallbacks(clean) : []).slice(0, 3);
 
-  for (const fallback of fallbacks) {
-    let { results: fbSenses, crossRefs: fbCrossRefs } = await fetchSenses(fallback);
-    if (fbCrossRefs.length > 0) {
-      if (context) {
-        const matchedRef = fbCrossRefs.find(ref => matchesContext(ref.title, context));
-        if (matchedRef) {
-          const refData = await fetchSenses(matchedRef.href);
-          if (refData.results.length > 0) {
-            fbSenses = refData.results;
+    for (const fallback of fallbacks) {
+      let { results: fbSenses, crossRefs: fbCrossRefs } = await fetchSenses(fallback);
+      if (fbCrossRefs.length > 0) {
+        if (context) {
+          const matchedRef = fbCrossRefs.find(ref => matchesContext(ref.title, context));
+          if (matchedRef) {
+            const refData = await fetchSenses(matchedRef.href);
+            if (refData.results.length > 0) {
+              fbSenses = refData.results;
+            }
           }
         }
-      } else {
-        const firstRef = fbCrossRefs[0];
-        const refData = await fetchSenses(firstRef.href);
-        if (refData.results.length > 0) {
-          fbSenses = fbSenses.concat(refData.results);
+        if (fbSenses.length === 0) {
+          const firstRef = fbCrossRefs[0];
+          const refData = await fetchSenses(firstRef.href);
+          if (refData.results.length > 0) {
+            fbSenses = fbSenses.concat(refData.results);
+          }
         }
       }
-    }
-    if (fbSenses.length > 0) {
-      const matched = await getBestMatch(fbSenses);
-      if (matched) return matched;
+      if (fbSenses.length > 0) {
+        finalDef = await getBestMatch(fbSenses);
+        if (finalDef) break;
+      }
     }
   }
 
-  return "";
+  if (finalDef) {
+    if (LONGMAN_CACHE.size >= LONGMAN_CACHE_MAX) {
+      const firstKey = LONGMAN_CACHE.keys().next().value;
+      LONGMAN_CACHE.delete(firstKey);
+    }
+    LONGMAN_CACHE.set(cacheKey, finalDef);
+  }
+
+  return finalDef || "";
 }

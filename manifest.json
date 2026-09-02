@@ -52,7 +52,7 @@
       "world": "ISOLATED"
     }
   ],
-  "permissions": ["storage"],
+  "permissions": ["storage", "tts"],
   "host_permissions": [
     "<all_urls>",
     "*://www.youtube.com/*",
